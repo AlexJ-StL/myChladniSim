@@ -1,0 +1,11 @@
+services:
+  web:
+    image: busybox:1.37
+    init: true
+    ports:
+      - "127.0.0.1:8080:8080"
+    working_dir: /www
+    # Mount the directory so editor saves that replace the file stay visible.
+    volumes:
+      - .:/src:ro
+    command: ["sh", "-c", "ln -sf /src/index.html . && exec httpd -f -p 8080"]
