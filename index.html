@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="media-src blob:; connect-src 'none'" />
   <meta name="description" content="Chladni Lab — an interactive browser simulator for Chladni patterns, 2D wave interference, and acoustic superposition. Drag sources, sync to BPM, and share patterns via URL." />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='42' fill='%2307090e'/%3E%3Ccircle cx='50' cy='50' r='30' fill='none' stroke='%2338bdf8' stroke-width='6'/%3E%3Ccircle cx='50' cy='50' r='12' fill='%23f59e0b'/%3E%3C/svg%3E" />
   <title>Chladni & 2D Wave Interference Simulator</title>
@@ -96,6 +97,17 @@
       box-shadow: 0 0 12px #38bdf8, 0 0 4px #e0f2fe;
       transform: scale(1.35);
     }
+
+    #localTrackAudio {
+      display: block;
+      width: 100%;
+      height: 40px;
+      color-scheme: dark;
+    }
+    #localTrackName { min-width: 0; }
+    #trackSync { accent-color: #38bdf8; }
+    #trackNotice { color: #fcd34d; }
+    #trackNotice:empty { display: none; }
 
     /* Respect reduced-motion preferences for looping UI animations */
     @media (prefers-reduced-motion: reduce) {
@@ -208,8 +220,39 @@
     <!-- Scrollable Controls Body -->
     <div class="flex-1 overflow-y-auto px-4 py-4 space-y-5">
 
+      <!-- Local playback is independent of the public Paired Track fields. -->
+      <section class="space-y-2" aria-labelledby="localTrackTitle">
+        <div class="flex items-center justify-between">
+          <h3 id="localTrackTitle" class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Local Track</h3>
+          <input id="localTrackInput" type="file" accept="audio/*" hidden />
+          <button id="chooseTrackBtn" class="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 text-xs font-medium transition">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4-9v14m5-17v20m5-15v10m4-7v4"/></svg>
+            <span id="chooseTrackLabel">Choose audio</span>
+          </button>
+        </div>
+        <div id="localPlayer" class="hidden bg-surface-700/40 rounded-lg p-2.5 border border-slate-700/40 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span id="localTrackName" class="truncate text-xs font-medium text-slate-100"></span>
+            <button id="removeTrackBtn" title="Remove track from this browser" class="text-[11px] text-rose-400 hover:text-rose-300 px-1.5 py-0.5 rounded transition">Remove</button>
+          </div>
+          <audio id="localTrackAudio" controls preload="metadata" controlslist="nodownload noremoteplayback" disableremoteplayback aria-label="Local track player"></audio>
+          <div class="flex items-center justify-between gap-2">
+            <label class="flex items-center gap-1.5 text-xs text-slate-200 cursor-pointer">
+              <input id="trackSync" type="checkbox" checked /> Beat sync
+            </label>
+            <span id="trackReadout" class="flex items-center gap-1.5 text-[11px] font-mono text-sky-300">
+              <span id="trackBeatLed" class="beat-led inline-block w-2 h-2 rounded-full bg-slate-600" aria-hidden="true"></span>
+              <span id="trackTempo">Ready</span>
+            </span>
+            <span id="trackRateSlot"></span>
+          </div>
+        </div>
+        <p id="trackStorage" class="text-[11px] text-slate-400" role="status">Sync waves to audio. Files stay in this browser.</p>
+        <p id="trackNotice" class="text-[11px]" role="alert"></p>
+      </section>
+
       <!-- Section: Presets -->
-      <section>
+      <section class="pt-1 border-t border-slate-700/50">
         <div class="flex items-center justify-between mb-2">
           <label class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Quick Presets</label>
         </div>
@@ -276,7 +319,7 @@
 
       <!-- Section: Animation & BPM Sync -->
       <section class="space-y-2.5 pt-1 border-t border-slate-700/50">
-        <div class="flex items-center justify-between">
+        <div id="timeControls" class="flex items-center justify-between">
           <label class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Time & BPM Sync</label>
           <div class="flex items-center gap-2">
             <!-- Toggle BPM Sync On/Off -->
@@ -304,7 +347,7 @@
 
           <input id="bpmSlider" type="range" min="60" max="200" step="1" value="128" class="w-full" />
 
-          <div class="flex items-center gap-1.5">
+          <div id="manualRateSlot" class="flex items-center gap-1.5">
             <button id="tapTempoBtn" class="flex-1 py-1.5 rounded-md bg-surface-600/80 hover:bg-surface-600 border border-slate-600/70 text-[11px] font-medium text-slate-100 transition active:scale-95">
               Tap Tempo
             </button>
@@ -321,7 +364,7 @@
         <!-- Paired Track (Included in Share Link) -->
         <div class="bg-surface-700/40 rounded-lg p-2.5 border border-slate-700/40 space-y-2">
           <div class="flex items-center justify-between">
-            <span class="text-[11px] text-slate-300 font-medium">♪ Paired Track <span class="text-slate-500 font-normal">(optional)</span></span>
+            <span class="text-[11px] text-slate-300 font-medium">♪ Paired Track <span class="text-slate-400 font-normal">(included in share links)</span></span>
           </div>
           <input id="trackNameInput" type="text" maxlength="80" placeholder="Artist – Song Title" class="w-full bg-surface-900/70 border border-slate-600/70 rounded-md px-2 py-1 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-sky-500" />
           <input id="trackUrlInput" type="url" maxlength="250" placeholder="Spotify / YouTube URL (optional)" class="w-full bg-surface-900/70 border border-slate-600/70 rounded-md px-2 py-1 text-xs font-mono text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-sky-500" />
@@ -497,6 +540,22 @@
       const hudTrackLink = document.getElementById('hudTrackLink');
       const trackNameInput = document.getElementById('trackNameInput');
       const trackUrlInput = document.getElementById('trackUrlInput');
+      const localTrackInput = document.getElementById('localTrackInput');
+      const chooseTrackBtn = document.getElementById('chooseTrackBtn');
+      const chooseTrackLabel = document.getElementById('chooseTrackLabel');
+      const localPlayer = document.getElementById('localPlayer');
+      const localTrackName = document.getElementById('localTrackName');
+      const audio = document.getElementById('localTrackAudio');
+      const removeTrackBtn = document.getElementById('removeTrackBtn');
+      const trackStorage = document.getElementById('trackStorage');
+      const trackNotice = document.getElementById('trackNotice');
+      const trackSync = document.getElementById('trackSync');
+      const trackTempo = document.getElementById('trackTempo');
+      const trackBeatLed = document.getElementById('trackBeatLed');
+      const trackReadout = document.getElementById('trackReadout');
+      const trackRateSlot = document.getElementById('trackRateSlot');
+      const manualRateSlot = document.getElementById('manualRateSlot');
+      const timeControls = document.getElementById('timeControls');
       const bpmSyncToggle = document.getElementById('bpmSyncToggle');
       const bpmControlBox = document.getElementById('bpmControlBox');
       const freeSpeedBox = document.getElementById('freeSpeedBox');
@@ -549,6 +608,264 @@
           toastEl.classList.add('opacity-0');
         }, 2200);
       }
+
+      // --- Local track: keep one File in IndexedDB, separate from the shared pattern. ---
+      const storageHint = trackStorage.textContent;
+      const savedHint = 'Saved in this browser. Excluded from share links.';
+      let localTrackUrl = '';
+      let syncOnPlay = false;
+      const followingTrack = () => !!localTrackUrl && trackSync.checked && !syncOnPlay;
+
+      function accessTrackStore(mode, operation) {
+        return new Promise((resolve, reject) => {
+          const open = indexedDB.open('chladni-lab', 1);
+          open.onupgradeneeded = () => open.result.createObjectStore('tracks');
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const db = open.result;
+            try {
+              const tx = db.transaction('tracks', mode);
+              const request = operation(tx.objectStore('tracks'));
+              tx.oncomplete = () => resolve(request.result);
+              tx.onabort = () => reject(tx.error);
+            } catch (error) {
+              reject(error);
+            } finally {
+              db.close();
+            }
+          };
+        });
+      }
+
+      function setTrackBusy(busy) {
+        chooseTrackBtn.disabled = removeTrackBtn.disabled = busy;
+        chooseTrackLabel.textContent = busy ? 'Loading…' : localTrackUrl ? 'Replace' : 'Choose audio';
+      }
+
+      function setTrack(url, name, waitForPlay = false) {
+        audio.pause();
+        // load() can cancel the queued pause event on replacement or removal.
+        if (audioContext?.state === 'running') audioContext.suspend();
+        if (localTrackUrl) URL.revokeObjectURL(localTrackUrl);
+        localTrackUrl = url;
+        syncOnPlay = waitForPlay;
+        if (url) audio.src = url;
+        else audio.removeAttribute('src');
+        audio.load();
+        localPlayer.classList.toggle('hidden', !url);
+        localTrackName.textContent = localTrackName.title = name;
+        trackSync.checked = true;
+        resetBeats();
+        syncUI();
+      }
+
+      async function restoreTrack(sharedPattern) {
+        setTrackBusy(true);
+        try {
+          const file = await accessTrackStore('readonly', store => store.get('current'));
+          if (!file) return;
+          // Keep an incoming pattern's own clock running until the listener starts the player.
+          setTrack(URL.createObjectURL(file), file.name, sharedPattern);
+          trackStorage.textContent = savedHint;
+        } catch (error) {
+          trackStorage.textContent = 'Local storage unavailable. You can still play a file.';
+        } finally {
+          setTrackBusy(false);
+        }
+      }
+
+      // Probe first so an unsupported replacement leaves the working player intact.
+      function canPlayTrack(url) {
+        return new Promise(resolve => {
+          const probe = new Audio();
+          const timeout = setTimeout(() => finish(false), 10000);
+          function finish(valid) {
+            clearTimeout(timeout);
+            probe.onloadedmetadata = probe.onerror = null;
+            probe.removeAttribute('src');
+            probe.load();
+            resolve(valid);
+          }
+          probe.preload = 'metadata';
+          probe.onloadedmetadata = () => finish(probe.duration > 0);
+          probe.onerror = () => finish(false);
+          probe.src = url;
+        });
+      }
+
+      chooseTrackBtn.addEventListener('click', () => localTrackInput.click());
+      localTrackInput.addEventListener('change', async () => {
+        const file = localTrackInput.files[0];
+        localTrackInput.value = '';
+        if (!file) return;
+        setTrackBusy(true);
+        trackNotice.textContent = '';
+        try {
+          // A picked File can still reference the original path. Copy the bytes locally
+          // so moving or deleting the source doesn't break playback after a reload.
+          const bytes = await new Response(file.stream()).blob();
+          const snapshot = new File([bytes], file.name, { type: file.type });
+          const url = URL.createObjectURL(snapshot);
+          if (!await canPlayTrack(url)) {
+            URL.revokeObjectURL(url);
+            trackNotice.textContent = 'This browser can’t play that file. Try another audio format.';
+            return;
+          }
+
+          setTrack(url, file.name);
+          trackStorage.textContent = 'Saving in this browser…';
+          try {
+            await accessTrackStore('readwrite', store => store.put(snapshot, 'current'));
+            trackStorage.textContent = savedHint;
+          } catch (error) {
+            trackStorage.textContent = 'This tab only. Couldn’t update the saved track.';
+          }
+        } catch (error) {
+          trackNotice.textContent = 'Couldn’t read the selected file. Please choose it again.';
+        } finally {
+          setTrackBusy(false);
+        }
+      });
+      removeTrackBtn.addEventListener('click', async () => {
+        setTrackBusy(true);
+        trackNotice.textContent = '';
+        setTrack('', '');
+        trackStorage.textContent = storageHint;
+        try {
+          await accessTrackStore('readwrite', store => store.delete('current'));
+        } catch (error) {
+          trackNotice.textContent = 'Couldn’t clear browser storage. A saved track may return on reload.';
+        } finally {
+          setTrackBusy(false);
+        }
+      });
+
+      // --- Beat tracking: analyse the playing stream without decoding an entire file into RAM. ---
+      let audioContext, analyser, spectrum, previous;
+      const impulseFraction = 0.42;
+      let sampleTime = 0, lastBeat = -Infinity, period = 0, kick = 0;
+      let fluxMean = 0, fluxVariance = 0;
+      const intervals = [];
+
+      async function startAnalysis() {
+        try {
+          // A media element can only be attached to one source. Reuse it across replacements.
+          if (!audioContext) {
+            audioContext = new AudioContext();
+            analyser = audioContext.createAnalyser();
+            analyser.fftSize = 2048;
+            analyser.smoothingTimeConstant = 0;
+            const bins = Math.ceil(5000 * analyser.fftSize / audioContext.sampleRate);
+            spectrum = new Float32Array(bins);
+            previous = new Float32Array(bins);
+            audioContext.createMediaElementSource(audio).connect(analyser).connect(audioContext.destination);
+          }
+          if (audioContext.state !== 'running') await audioContext.resume();
+        } catch (error) {
+          trackSync.checked = false;
+          trackNotice.textContent = 'Beat detection is unavailable in this browser.';
+          syncUI();
+        }
+      }
+
+      function resetBeats() {
+        sampleTime = audio.currentTime;
+        lastBeat = -Infinity;
+        period = 0;
+        intervals.length = 0;
+        kick = fluxMean = fluxVariance = 0;
+        if (previous) previous.fill(0);
+        trackBeatLed.classList.remove('flash');
+        trackTempo.textContent = syncOnPlay ? 'On play' : audio.paused ? 'Ready' : 'Listening…';
+      }
+
+      function registerBeat(time) {
+        const interval = time - lastBeat;
+        lastBeat = time;
+        kick = impulseFraction;
+        if (interval > 1.1) {
+          intervals.length = 0;
+          period = 0;
+          trackTempo.textContent = 'Listening…';
+          return;
+        }
+        intervals.push(interval);
+        if (intervals.length > 8) intervals.shift();
+        if (intervals.length < 3) return;
+
+        // Average intervals near the median to reject missed hits and offbeats.
+        const sorted = intervals.slice().sort((a, b) => a - b);
+        const median = sorted[Math.floor(sorted.length / 2)];
+        const matches = intervals.filter(value => Math.abs(value - median) < median * 0.14);
+        if (matches.length >= 3) {
+          period = matches.reduce((sum, value) => sum + value, 0) / matches.length;
+          trackTempo.textContent = Math.round(60 / period) + ' BPM';
+        }
+      }
+
+      function advanceToTrack() {
+        const time = audio.currentTime;
+        const dt = time - sampleTime;
+        sampleTime = time;
+        if (dt <= 0 || audio.seeking) return;
+        if (dt > 0.25) return resetBeats(); // e.g. returning to a backgrounded tab
+
+        if (analyser && audioContext.state === 'running') {
+          // Positive spectral flux emphasizes attacks over sustained loudness.
+          // Give bass transients more weight while retaining broadband percussion.
+          analyser.getFloatFrequencyData(spectrum);
+          const bassBins = 180 * analyser.fftSize / audioContext.sampleRate;
+          let flux = 0;
+          for (let i = 1; i < spectrum.length; i++) {
+            const magnitude = spectrum[i] < -80 ? 0 : Math.pow(10, spectrum[i] / 40);
+            flux += Math.max(0, magnitude - previous[i]) * (i < bassBins ? 1 : 0.08);
+            previous[i] = magnitude;
+          }
+          const diff = flux - fluxMean;
+          const alpha = 1 - Math.exp(-dt / 0.7);
+          if (flux > 0.07 && diff > 1.6 * Math.sqrt(fluxVariance) && time - lastBeat > 0.27) {
+            registerBeat(time);
+          }
+          fluxMean += alpha * diff;
+          fluxVariance = (1 - alpha) * (fluxVariance + alpha * diff * diff);
+          trackBeatLed.classList.toggle('flash', time - lastBeat < 0.1);
+        }
+
+        // Each beat moves the wave rapidly, then coasts at the estimated tempo.
+        // Both renderers consume this clock. No source parameters are modified.
+        const impulse = kick * (1 - Math.exp(-dt / 0.075));
+        kick -= impulse;
+        const coast = (1 - impulseFraction) * dt / (period || 0.5);
+        state.time += (coast + impulse) * state.subdivision;
+      }
+
+      trackSync.addEventListener('change', () => {
+        syncOnPlay = false;
+        resetBeats();
+        if (trackSync.checked && !audio.paused) startAnalysis();
+        syncUI();
+      });
+      audio.addEventListener('play', () => {
+        syncOnPlay = false;
+        if (followingTrack() || audioContext) startAnalysis();
+        sampleTime = audio.currentTime;
+        if (!period) trackTempo.textContent = 'Listening…';
+        syncUI();
+      });
+      audio.addEventListener('pause', () => {
+        if (audioContext && audio.paused) audioContext.suspend();
+        trackBeatLed.classList.remove('flash');
+        if (audio.ended) trackTempo.textContent = 'Ended';
+        else if (!period) trackTempo.textContent = 'Paused';
+        syncUI();
+      });
+      audio.addEventListener('seeked', resetBeats);
+      audio.addEventListener('error', () => {
+        if (!localTrackUrl) return;
+        trackSync.checked = false;
+        trackNotice.textContent = 'Playback failed. Choose another audio file.';
+        syncUI();
+      });
 
       // --- WebGL Shaders ---
       const VERT_SRC = `
@@ -1010,21 +1327,28 @@
         paletteSelect.value = String(state.palette);
 
         // Play / Pause indicators
-        playToggleBtn.textContent = state.playing ? 'Pause' : 'Play';
-        quickPauseIcon.classList.toggle('hidden', !state.playing);
-        quickPlayIcon.classList.toggle('hidden', state.playing);
-        statusPing.classList.toggle('hidden', !state.playing);
-        statusDot.className = `relative inline-flex rounded-full h-2.5 w-2.5 ${state.playing ? 'bg-sky-500' : 'bg-amber-500'}`;
+        const synced = followingTrack();
+        const playing = synced ? !audio.paused : state.playing;
+        playToggleBtn.textContent = playing ? 'Pause' : 'Play';
+        quickPauseIcon.classList.toggle('hidden', !playing);
+        quickPlayIcon.classList.toggle('hidden', playing);
+        quickPlayBtn.setAttribute('aria-label', synced ? 'Play or pause track and animation' : 'Play or pause animation');
+        statusPing.classList.toggle('hidden', !playing);
+        statusDot.className = `relative inline-flex rounded-full h-2.5 w-2.5 ${playing ? 'bg-sky-500' : 'bg-amber-500'}`;
 
         // BPM Sync / Free Speed UI
+        timeControls.classList.toggle('hidden', synced);
+        trackReadout.classList.toggle('hidden', !trackSync.checked);
+        const rateSlot = synced ? trackRateSlot : manualRateSlot;
+        if (subdivisionSelect.parentNode !== rateSlot) rateSlot.appendChild(subdivisionSelect);
         bpmSyncToggle.textContent = state.bpmSync ? 'BPM: ON' : 'BPM: OFF';
         bpmSyncToggle.className = `text-[10px] font-mono font-medium px-2 py-1 rounded-md border transition ${
           state.bpmSync
             ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
             : 'bg-surface-700 border-slate-600 text-slate-400 hover:text-slate-200'
         }`;
-        bpmControlBox.classList.toggle('hidden', !state.bpmSync);
-        freeSpeedBox.classList.toggle('hidden', state.bpmSync);
+        bpmControlBox.classList.toggle('hidden', synced || !state.bpmSync);
+        freeSpeedBox.classList.toggle('hidden', synced || state.bpmSync);
         bpmSlider.value = String(state.bpm);
         bpmInput.value = String(state.bpm);
         subdivisionSelect.value = String(state.subdivision);
@@ -1296,6 +1620,11 @@
 
       // Play / Pause
       const togglePlay = () => {
+        if (followingTrack()) {
+          if (audio.paused) audio.play().catch(() => showToast('Use the track player to start playback.'));
+          else audio.pause();
+          return;
+        }
         state.playing = !state.playing;
         syncUI();
       };
@@ -1303,7 +1632,7 @@
       quickPlayBtn.addEventListener('click', togglePlay);
 
       window.addEventListener('keydown', (e) => {
-        if (e.code === 'Space' && !['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(e.target.tagName)) {
+        if (e.code === 'Space' && !['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON', 'AUDIO'].includes(e.target.tagName)) {
           e.preventDefault();
           togglePlay();
         }
@@ -1430,7 +1759,9 @@
         const dt = Math.min((now - lastTime) / 1000, 0.1);
         lastTime = now;
 
-        if (state.playing) {
+        if (followingTrack()) {
+          if (!audio.paused) advanceToTrack();
+        } else if (state.playing) {
           if (state.bpmSync) {
             const beatsPerSec = state.bpm / 60.0;
             // Advance wave time locked to BPM * subdivision
@@ -1497,6 +1828,7 @@
         handleResize();
         syncUI();
         rebuildPins();
+        restoreTrack(loadedFromHash);
         if (loadedFromHash) {
           showToast('Shared pattern loaded!');
         }

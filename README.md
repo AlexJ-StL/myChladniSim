@@ -67,6 +67,8 @@ A traditional Chladni plate uses sand and a single vibrating frequency to reveal
 
 * **Quick Presets:** Jump straight into *Dipole*, *Quad Triangle*, *4-Corner Sq*, or *Harmonic Beat*.
 
+* **Local Track** — Play audio from your device and let detected beats drive the waves. The file stays in your browser.
+
 * **BPM Sync & Tap Tempo:** Lock the animation speed to the music you're listening to (**60–200 BPM**), use **Tap Tempo**, choose beat subdivisions (`1/4×` to `4×`), or toggle **BPM: OFF** for free-running speed.
 
 * **Paired Track (optional):** Enter the *Artist — Song Title* & *Streaming Service URL* that inspired your creation.
@@ -76,6 +78,16 @@ A traditional Chladni plate uses sand and a single vibrating frequency to reveal
 * **Live Wave Equation:** Displays the superposition formula at the bottom of the control panel and updates every term live as you drag pins or tweak sliders.
 
 ---
+
+## Play a local track
+
+1. Under **Local Track**, click **Choose audio** and select a file your browser can play.
+2. Press **Play**. With **Beat sync** checked, the blue light flashes on detected beats and each beat speeds up the waves briefly. The BPM estimate appears after several regular beats.
+3. Use the player to seek, pause or adjust volume. The multiplier changes wave speed without changing playback speed. Uncheck **Beat sync** to use manual tempo or free speed while listening.
+
+**Replace** swaps the track. **Remove** clears the saved copy. The browser remembers one track in IndexedDB and restores it paused on reload. If storage is blocked or full, you can still play the file in the current tab. Different site addresses and ports have separate storage.
+
+**Share Pattern** excludes the local file and filename. Only the optional **Paired Track** fields share a title or URL. Opening a shared pattern keeps its own tempo until you play your local track.
 
 ## Controls & Shortcuts
 
@@ -122,6 +134,8 @@ In **Nodal Map** mode, sand accumulation is approximated with a Gaussian curve c
 * **GPU Rendering:** Uses a custom **WebGL GLSL fragment shader** to evaluate up to 16 wave sources per pixel in parallel at 60 FPS with zero per-frame garbage collection (reusable `Float32Array` uniform buffers).
 
 * **Graceful Fallback:** Automatically falls back to an **HTML5 Canvas 2D** pixel buffer if WebGL is unavailable (with a simplified grayscale approximation of the palettes).
+
+* **Beat detection** — A Web Audio analyser tracks sudden increases in spectral energy during playback, with extra weight on bass. Recent beat intervals set the wave speed in both renderers. The estimate works best with a steady pulse.
 
 * **State Serialization:** Share links serialize the active configuration to URL-safe Base64 inside the URL hash (`#p=...`).
 
