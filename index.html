@@ -1,0 +1,1528 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Chladni Lab — an interactive browser simulator for Chladni patterns, 2D wave interference, and acoustic superposition. Drag sources, sync to BPM, and share patterns via URL." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='42' fill='%2307090e'/%3E%3Ccircle cx='50' cy='50' r='30' fill='none' stroke='%2338bdf8' stroke-width='6'/%3E%3Ccircle cx='50' cy='50' r='12' fill='%23f59e0b'/%3E%3C/svg%3E" />
+  <title>Chladni & 2D Wave Interference Simulator</title>
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            surface: {
+              900: '#07090e',
+              800: '#0d111a',
+              700: '#151b29',
+              600: '#1e273a',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    /* Custom subtle scrollbars for the control sidebar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0d111a;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #28334a;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #3b4b6b;
+    }
+
+    /* Clean custom range sliders */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 4px;
+      border-radius: 9999px;
+      background: #1e273a;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      margin-top: -5px;
+      background-color: #38bdf8;
+      height: 14px;
+      width: 14px;
+      border-radius: 50%;
+      border: 2px solid #0d111a;
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.55);
+      transition: transform 0.12s ease, background-color 0.12s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.18);
+      background-color: #7dd3fc;
+    }
+    input[type="range"]::-moz-range-track {
+      height: 4px;
+      border-radius: 9999px;
+      background: #1e273a;
+    }
+    input[type="range"]::-moz-range-thumb {
+      background-color: #38bdf8;
+      height: 14px;
+      width: 14px;
+      border-radius: 50%;
+      border: 2px solid #0d111a;
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.55);
+    }
+
+    /* Prevent accidental text selection while dragging pins */
+    .no-select {
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    /* Smooth pulse animation for active source handle */
+    @keyframes activeRing {
+      0% { transform: scale(1); opacity: 0.75; }
+      100% { transform: scale(1.9); opacity: 0; }
+    }
+    .pin-active-ring {
+      animation: activeRing 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+    }
+
+    /* Visual beat LED flash */
+    .beat-led {
+      transition: transform 0.08s ease-out, background-color 0.08s ease-out, box-shadow 0.08s ease-out;
+    }
+    .beat-led.flash {
+      background-color: #38bdf8;
+      box-shadow: 0 0 12px #38bdf8, 0 0 4px #e0f2fe;
+      transform: scale(1.35);
+    }
+
+    /* Respect reduced-motion preferences for looping UI animations */
+    @media (prefers-reduced-motion: reduce) {
+      .pin-active-ring { animation: none !important; }
+      .animate-ping { animation: none !important; }
+    }
+  </style>
+</head>
+<body class="bg-surface-900 text-slate-100 font-sans antialiased overflow-hidden h-screen w-screen flex">
+
+  <!-- Main Viewport Area (Canvas + Overlay Pins + HUD) -->
+  <main id="viewportContainer" class="relative flex-1 h-full w-full overflow-hidden bg-black no-select">
+    <!-- WebGL Canvas (Primary GPU Renderer) -->
+    <canvas id="glCanvas" class="block w-full h-full cursor-crosshair"></canvas>
+    <!-- HTML5 2D Canvas (Fallback Renderer if WebGL unavailable) -->
+    <canvas id="fallbackCanvas" class="hidden w-full h-full cursor-crosshair"></canvas>
+
+    <!-- Draggable Focal Point Pins Overlay -->
+    <div id="pinsOverlay" class="absolute inset-0 pointer-events-none overflow-hidden"></div>
+
+    <!-- Top-Left Minimal HUD Readout -->
+    <div class="absolute top-3 left-3 sm:top-4 sm:left-4 z-20 flex flex-wrap items-center gap-2 pointer-events-none">
+      <div class="pointer-events-auto flex items-center gap-2.5 bg-surface-800/80 backdrop-blur-md border border-slate-700/60 rounded-xl px-3.5 py-2 shadow-xl">
+        <div class="flex items-center gap-2">
+          <span class="relative flex h-2.5 w-2.5">
+            <span id="statusPing" class="animate-ping absolute inline-flex h-full w-full rounded-full bg-sky-400 opacity-75"></span>
+            <span id="statusDot" class="relative inline-flex rounded-full h-2.5 w-2.5 bg-sky-500"></span>
+          </span>
+          <h1 class="text-xs sm:text-sm font-semibold tracking-wide text-slate-100">Chladni Lab</h1>
+        </div>
+        <div class="h-3.5 w-px bg-slate-700"></div>
+        <span id="rendererBadge" class="text-[10px] sm:text-[11px] font-mono font-medium uppercase tracking-wider text-sky-400 bg-sky-500/10 border border-sky-500/20 px-1.5 py-0.5 rounded-md">WebGL</span>
+        <span id="hudSourceCount" class="text-[11px] font-mono text-slate-300">2/16 Sources</span>
+      </div>
+
+      <!-- Coordinate Readout Pill -->
+      <div id="hudCoords" class="hidden md:flex items-center gap-2 bg-surface-800/75 backdrop-blur-md border border-slate-700/50 rounded-xl px-3 py-2 text-[11px] font-mono text-slate-300 shadow-lg">
+        <span class="text-slate-500">ACTIVE:</span>
+        <span id="hudActiveText" class="text-sky-300">S1 (0.35, 0.50) · k=28</span>
+      </div>
+
+      <!-- Share Pattern Button -->
+      <button id="sharePatternBtn" title="Encode current pattern into URL and copy link" class="pointer-events-auto flex items-center gap-1.5 bg-sky-500/20 hover:bg-sky-500/30 backdrop-blur-md border border-sky-400/40 rounded-xl px-3 py-2 text-xs font-medium text-sky-200 shadow-xl transition active:scale-95">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"/></svg>
+        <span class="hidden sm:inline">Share Pattern</span>
+      </button>
+
+      <!-- Paired Track Pill (Visible when a song/artist or music URL is set) -->
+      <div id="hudTrackPill" class="hidden pointer-events-auto items-center gap-2 bg-surface-800/85 backdrop-blur-md border border-emerald-500/40 rounded-xl px-3 py-1.5 text-xs shadow-xl">
+        <span class="text-emerald-400">♪</span>
+        <span id="hudTrackLabel" class="font-medium text-slate-100 max-w-[160px] sm:max-w-[220px] truncate"></span>
+        <a id="hudTrackLink" href="#" target="_blank" rel="noopener noreferrer" class="hidden items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-300 border border-emerald-500/30 text-[10px] font-medium transition">
+          Listen ↗
+        </a>
+      </div>
+    </div>
+
+    <!-- Bottom-Left Quick Action Bar (Play/Pause, Add, Pins) -->
+    <div class="absolute bottom-3 left-3 sm:bottom-4 sm:left-4 z-20 flex items-center gap-2 bg-surface-800/80 backdrop-blur-md border border-slate-700/60 rounded-xl p-1.5 shadow-xl">
+      <button id="quickPlayBtn" title="Play / Pause (Space)" aria-label="Play or pause animation" class="flex items-center justify-center w-9 h-9 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/30 transition active:scale-95">
+        <svg id="quickPauseIcon" class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M6 5h4v14H6V5zm8 0h4v14h-4V5z"/></svg>
+        <svg id="quickPlayIcon" class="w-4 h-4 hidden" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+      </button>
+      <button id="quickAddBtn" title="Add Source at Center (or Double-Click Canvas)" aria-label="Add a wave source" class="flex items-center gap-1.5 px-3 h-9 rounded-lg bg-slate-700/50 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-600/50 transition active:scale-95">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+        <span class="hidden sm:inline">Add Point</span>
+      </button>
+      <button id="quickPinsBtn" title="Toggle Source Pins Visibility" aria-label="Toggle source pins visibility" class="flex items-center gap-1.5 px-3 h-9 rounded-lg bg-slate-700/50 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-600/50 transition active:scale-95">
+        <svg id="pinsEyeOpen" class="w-3.5 h-3.5 text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+        <svg id="pinsEyeClosed" class="w-3.5 h-3.5 text-slate-400 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21"/></svg>
+        <span class="hidden sm:inline">Pins</span>
+      </button>
+    </div>
+
+    <!-- Subtle Interaction Hint -->
+    <div class="hidden lg:block absolute bottom-4 right-4 z-10 pointer-events-none">
+      <div class="bg-surface-900/60 backdrop-blur-sm border border-slate-800/70 rounded-lg px-2.5 py-1 text-[11px] text-slate-400">
+        Drag pins to move · Double-click canvas to place source · Space to play/pause
+      </div>
+    </div>
+
+    <!-- Floating Toggle Button when Sidebar is Collapsed -->
+    <button id="openSidebarBtn" aria-label="Open controls panel" class="hidden absolute top-3 right-3 sm:top-4 sm:right-4 z-30 flex items-center gap-2 bg-surface-800/90 hover:bg-surface-700 backdrop-blur-md border border-slate-700/70 rounded-xl px-3.5 py-2 text-xs font-medium text-slate-200 shadow-xl transition active:scale-95">
+      <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/></svg>
+      Controls
+    </button>
+
+    <!-- Non-blocking Toast Message Box (replaces alert) -->
+    <div id="toast" class="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-50 opacity-0 transition-opacity duration-300 bg-surface-800/95 border border-slate-600/80 text-slate-100 text-xs font-medium px-4 py-2 rounded-xl shadow-2xl"></div>
+  </main>
+
+  <!-- Collapsible Control Sidebar -->
+  <aside id="sidebar" class="relative z-40 h-full w-80 sm:w-[340px] flex-shrink-0 bg-surface-800 border-l border-slate-700/60 flex flex-col shadow-2xl transition-all duration-300 ease-in-out">
+    <!-- Sidebar Header -->
+    <div class="flex items-center justify-between px-4 py-3.5 border-b border-slate-700/60 bg-surface-800/95">
+      <div class="flex items-center gap-2">
+        <div class="w-7 h-7 rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-sky-500/20">
+          <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7" stroke-dasharray="3 3"/><circle cx="12" cy="12" r="10" stroke-opacity="0.4"/></svg>
+        </div>
+        <div>
+          <h2 class="text-sm font-semibold text-slate-100 leading-tight">Wave Controls</h2>
+          <p class="text-[10px] text-slate-400">Real-time 2D superposition</p>
+        </div>
+      </div>
+      <button id="closeSidebarBtn" title="Collapse Panel" aria-label="Collapse controls panel" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-700/60 transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
+      </button>
+    </div>
+
+    <!-- Scrollable Controls Body -->
+    <div class="flex-1 overflow-y-auto px-4 py-4 space-y-5">
+
+      <!-- Section: Presets -->
+      <section>
+        <div class="flex items-center justify-between mb-2">
+          <label class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Quick Presets</label>
+        </div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button data-preset="dipole" class="preset-btn px-2.5 py-2 rounded-lg bg-surface-700/70 hover:bg-surface-600 border border-slate-700/70 text-xs font-medium text-slate-200 transition text-left flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-sky-400"></span> Dipole
+          </button>
+          <button data-preset="quadrupole" class="preset-btn px-2.5 py-2 rounded-lg bg-surface-700/70 hover:bg-surface-600 border border-slate-700/70 text-xs font-medium text-slate-200 transition text-left flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-amber-400"></span> Quad Triangle
+          </button>
+          <button data-preset="square" class="preset-btn px-2.5 py-2 rounded-lg bg-surface-700/70 hover:bg-surface-600 border border-slate-700/70 text-xs font-medium text-slate-200 transition text-left flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-emerald-400"></span> 4-Corner Sq
+          </button>
+          <button data-preset="beat" class="preset-btn px-2.5 py-2 rounded-lg bg-surface-700/70 hover:bg-surface-600 border border-slate-700/70 text-xs font-medium text-slate-200 transition text-left flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-rose-400"></span> Harmonic Beat
+          </button>
+        </div>
+      </section>
+
+      <!-- Section: Visualization & Color -->
+      <section class="space-y-3 pt-1 border-t border-slate-700/50">
+        <div>
+          <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">Visualization Mode</label>
+          <div class="grid grid-cols-1 gap-1.5">
+            <button data-mode="1" class="mode-btn flex items-center justify-between px-3 py-2 rounded-lg border text-xs font-medium transition">
+              <span>Nodal Map (Chladni Sand)</span>
+              <span class="text-[10px] font-mono opacity-70">|Z| ≈ 0</span>
+            </button>
+            <button data-mode="0" class="mode-btn flex items-center justify-between px-3 py-2 rounded-lg border text-xs font-medium transition">
+              <span>Wave Field</span>
+              <span class="text-[10px] font-mono opacity-70">±Z</span>
+            </button>
+            <button data-mode="2" class="mode-btn flex items-center justify-between px-3 py-2 rounded-lg border text-xs font-medium transition">
+              <span>Interference Energy</span>
+              <span class="text-[10px] font-mono opacity-70">|Z|</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Nodal Line Sharpness (visible in Chladni mode) -->
+        <div id="sharpnessControl" class="bg-surface-700/40 rounded-lg p-2.5 border border-slate-700/40">
+          <div class="flex justify-between items-center mb-1.5">
+            <span class="text-[11px] text-slate-300">Sand Line Width</span>
+            <span id="sharpnessVal" class="text-[11px] font-mono text-sky-400">0.14</span>
+          </div>
+          <input id="sharpnessSlider" type="range" min="0.03" max="0.45" step="0.01" value="0.14" class="w-full" />
+        </div>
+
+        <!-- Color Palette Selector -->
+        <div>
+          <label for="paletteSelect" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">Color Palette</label>
+          <select id="paletteSelect" class="w-full bg-surface-700 border border-slate-600/80 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500/60 cursor-pointer">
+            <option value="0">Classic Chladni (Obsidian / Gold)</option>
+            <option value="1">Viridis</option>
+            <option value="2">Plasma</option>
+            <option value="3">Inferno</option>
+            <option value="4">Magma</option>
+            <option value="5">Electric Cyan</option>
+            <option value="6">Neon Sunset</option>
+            <option value="7">Monochrome</option>
+          </select>
+        </div>
+      </section>
+
+      <!-- Section: Animation & BPM Sync -->
+      <section class="space-y-2.5 pt-1 border-t border-slate-700/50">
+        <div class="flex items-center justify-between">
+          <label class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Time & BPM Sync</label>
+          <div class="flex items-center gap-2">
+            <!-- Toggle BPM Sync On/Off -->
+            <button id="bpmSyncToggle" title="Toggle BPM Sync vs Free Speed" class="text-[10px] font-mono font-medium px-2 py-1 rounded-md border transition bg-emerald-500/15 border-emerald-500/40 text-emerald-300">
+              BPM: ON
+            </button>
+            <button id="playToggleBtn" class="text-[11px] font-medium px-2.5 py-1 rounded-md bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 transition">
+              Pause
+            </button>
+          </div>
+        </div>
+
+        <!-- BPM Sync Control Box -->
+        <div id="bpmControlBox" class="bg-surface-700/40 rounded-lg p-2.5 border border-slate-700/40 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span id="beatLed" class="beat-led inline-block w-2.5 h-2.5 rounded-full bg-slate-600"></span>
+              <span class="text-[11px] text-slate-300 font-medium">Tempo</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <input id="bpmInput" type="number" min="60" max="200" step="1" value="128" class="w-14 bg-surface-900/70 border border-slate-600/70 rounded-md px-1.5 py-0.5 text-xs font-mono text-sky-300 text-center focus:outline-none focus:ring-1 focus:ring-sky-500" />
+              <span class="text-[10px] font-mono text-slate-400">BPM</span>
+            </div>
+          </div>
+
+          <input id="bpmSlider" type="range" min="60" max="200" step="1" value="128" class="w-full" />
+
+          <div class="flex items-center gap-1.5">
+            <button id="tapTempoBtn" class="flex-1 py-1.5 rounded-md bg-surface-600/80 hover:bg-surface-600 border border-slate-600/70 text-[11px] font-medium text-slate-100 transition active:scale-95">
+              Tap Tempo
+            </button>
+            <select id="subdivisionSelect" title="Beat Subdivision" class="bg-surface-900/70 border border-slate-600/70 rounded-md px-2 py-1.5 text-[11px] font-mono text-sky-300 focus:outline-none focus:ring-1 focus:ring-sky-500 cursor-pointer">
+              <option value="0.25">1/4×</option>
+              <option value="0.5">1/2×</option>
+              <option value="1" selected>1×</option>
+              <option value="2">2×</option>
+              <option value="4">4×</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Paired Track (Included in Share Link) -->
+        <div class="bg-surface-700/40 rounded-lg p-2.5 border border-slate-700/40 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] text-slate-300 font-medium">♪ Paired Track <span class="text-slate-500 font-normal">(optional)</span></span>
+          </div>
+          <input id="trackNameInput" type="text" maxlength="80" placeholder="Artist – Song Title" class="w-full bg-surface-900/70 border border-slate-600/70 rounded-md px-2 py-1 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-sky-500" />
+          <input id="trackUrlInput" type="url" maxlength="250" placeholder="Spotify / YouTube URL (optional)" class="w-full bg-surface-900/70 border border-slate-600/70 rounded-md px-2 py-1 text-xs font-mono text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-sky-500" />
+        </div>
+
+        <!-- Free-Running Speed Slider -->
+        <div id="freeSpeedBox" class="hidden bg-surface-700/40 rounded-lg p-2.5 border border-slate-700/40">
+          <div class="flex justify-between items-center mb-1.5">
+            <span class="text-[11px] text-slate-300">Free Speed</span>
+            <span id="speedVal" class="text-[11px] font-mono text-sky-400">1.0×</span>
+          </div>
+          <input id="speedSlider" type="range" min="0" max="4" step="0.1" value="1.0" class="w-full" />
+        </div>
+      </section>
+
+      <!-- Section: Wave Sources Manager -->
+      <section class="space-y-3 pt-1 border-t border-slate-700/50">
+        <div class="flex items-center justify-between">
+          <label class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            Focal Sources (<span id="sidebarSourceCount">2</span>/16)
+          </label>
+          <button id="addSourceBtn" class="flex items-center gap-1 px-2 py-1 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-[11px] font-medium transition">
+            <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+            Add
+          </button>
+        </div>
+
+        <!-- Source Selector Pills -->
+        <div id="sourceList" class="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto pr-1"></div>
+
+        <!-- Active Source Editor Card -->
+        <div class="bg-surface-700/50 border border-slate-600/50 rounded-xl p-3 space-y-3">
+          <div class="flex items-center justify-between border-b border-slate-600/40 pb-2">
+            <div class="flex items-center gap-2">
+              <span id="editorColorDot" class="w-3 h-3 rounded-full bg-sky-400 shadow"></span>
+              <span id="editorTitle" class="text-xs font-semibold text-slate-100">Source 1</span>
+            </div>
+            <button id="removeSourceBtn" class="text-[11px] text-rose-400 hover:text-rose-300 hover:bg-rose-500/15 px-2 py-0.5 rounded transition disabled:opacity-40 disabled:pointer-events-none">
+              Remove
+            </button>
+          </div>
+
+          <!-- Frequency (Wave number k) -->
+          <div>
+            <div class="flex justify-between text-[11px] mb-1">
+              <span class="text-slate-300">Frequency (k)</span>
+              <span id="freqVal" class="font-mono text-sky-300">28.0</span>
+            </div>
+            <input id="freqSlider" type="range" min="4" max="110" step="0.5" value="28" class="w-full" />
+          </div>
+
+          <!-- Amplitude -->
+          <div>
+            <div class="flex justify-between text-[11px] mb-1">
+              <span class="text-slate-300">Amplitude (A)</span>
+              <span id="ampVal" class="font-mono text-sky-300">1.00</span>
+            </div>
+            <input id="ampSlider" type="range" min="0" max="2.5" step="0.05" value="1" class="w-full" />
+          </div>
+
+          <!-- Phase Offset -->
+          <div>
+            <div class="flex justify-between text-[11px] mb-1">
+              <span class="text-slate-300">Phase Offset (φ)</span>
+              <span id="phaseVal" class="font-mono text-sky-300">0°</span>
+            </div>
+            <input id="phaseSlider" type="range" min="0" max="360" step="1" value="0" class="w-full" />
+          </div>
+
+          <!-- Exact (X, Y) Coordinates -->
+          <div class="grid grid-cols-2 gap-2 pt-1">
+            <div>
+              <label for="posXInput" class="block text-[10px] font-mono text-slate-400 mb-1">X (0.0 – 1.0)</label>
+              <input id="posXInput" type="number" min="0" max="1" step="0.01" class="w-full bg-surface-900/70 border border-slate-600/70 rounded-md px-2 py-1 text-xs font-mono text-slate-100 focus:outline-none focus:ring-1 focus:ring-sky-500" />
+            </div>
+            <div>
+              <label for="posYInput" class="block text-[10px] font-mono text-slate-400 mb-1">Y (0.0 – 1.0)</label>
+              <input id="posYInput" type="number" min="0" max="1" step="0.01" class="w-full bg-surface-900/70 border border-slate-600/70 rounded-md px-2 py-1 text-xs font-mono text-slate-100 focus:outline-none focus:ring-1 focus:ring-sky-500" />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section: Live Wave Equation -->
+      <section class="space-y-2 pt-3 border-t border-slate-700/50">
+        <div class="flex items-center justify-between">
+          <label class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Live Wave Equation</label>
+          <span id="equationModeLabel" class="text-[10px] font-mono text-sky-400">|Z| ≈ 0 (Nodes)</span>
+        </div>
+        <div class="bg-surface-900/75 border border-slate-700/60 rounded-xl p-2.5 font-mono text-[10px] leading-relaxed text-slate-300 space-y-2">
+          <!-- General Superposition Formula -->
+          <div class="text-slate-400 border-b border-slate-800 pb-1.5">
+            Z(x,y,t) = <span class="text-sky-300">1/ΣA</span> · Σ Aᵢ·sin(kᵢ·dᵢ − ωᵢt + φᵢ)
+          </div>
+          <!-- Live Per-Source Terms -->
+          <div id="liveEquationBody" class="max-h-32 overflow-y-auto space-y-1 pr-1 break-all"></div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Footer Info -->
+    <div class="px-4 py-2.5 border-t border-slate-700/60 bg-surface-900/40 flex items-center justify-between text-[10px] text-slate-500 font-mono">
+      <span>GLSL Superposition Engine</span>
+      <span id="fpsCounter">60 FPS</span>
+    </div>
+  </aside>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const MAX_SOURCES = 16;
+
+      // Distinct accent colors for source pins so users can track them visually
+      const SOURCE_COLORS = [
+        '#38bdf8', '#f59e0b', '#34d399', '#fb7185',
+        '#a78bfa', '#facc15', '#2dd4bf', '#f472b6',
+        '#60a5fa', '#fb923c', '#4ade80', '#e879f9',
+        '#22d3ee', '#f87171', '#a3e635', '#c084fc'
+      ];
+
+      // --- Application State ---
+      const state = {
+        sources: [
+          { x: 0.35, y: 0.50, freq: 28.0, amp: 1.0, phase: 0.0 },
+          { x: 0.65, y: 0.50, freq: 28.0, amp: 1.0, phase: 0.0 }
+        ],
+        selectedIndex: 0,
+        playing: true,
+        speed: 1.0,
+        bpmSync: true,
+        bpm: 128,
+        subdivision: 1.0,
+        beatPhase: 0.0,
+        time: 0.0,
+        mode: 1,         // 0 = Wave Field, 1 = Nodal Map (Chladni Sand), 2 = Interference Energy
+        palette: 0,      // 0..7
+        sharpness: 0.14, // Controls width of Chladni nodal sand lines
+        showPins: true,
+        draggingIndex: -1,
+        trackName: '',
+        trackUrl: ''
+      };
+
+      // --- DOM Elements ---
+      const viewportContainer = document.getElementById('viewportContainer');
+      const glCanvas = document.getElementById('glCanvas');
+      const fallbackCanvas = document.getElementById('fallbackCanvas');
+      const pinsOverlay = document.getElementById('pinsOverlay');
+      const rendererBadge = document.getElementById('rendererBadge');
+      const hudSourceCount = document.getElementById('hudSourceCount');
+      const hudActiveText = document.getElementById('hudActiveText');
+      const sidebarSourceCount = document.getElementById('sidebarSourceCount');
+      const sourceList = document.getElementById('sourceList');
+      const fpsCounter = document.getElementById('fpsCounter');
+      const toastEl = document.getElementById('toast');
+
+      // Sidebar toggle elements
+      const sidebar = document.getElementById('sidebar');
+      const closeSidebarBtn = document.getElementById('closeSidebarBtn');
+      const openSidebarBtn = document.getElementById('openSidebarBtn');
+
+      // Playback & quick controls
+      const playToggleBtn = document.getElementById('playToggleBtn');
+      const quickPlayBtn = document.getElementById('quickPlayBtn');
+      const quickPauseIcon = document.getElementById('quickPauseIcon');
+      const quickPlayIcon = document.getElementById('quickPlayIcon');
+      const statusPing = document.getElementById('statusPing');
+      const statusDot = document.getElementById('statusDot');
+      const sharePatternBtn = document.getElementById('sharePatternBtn');
+      const hudTrackPill = document.getElementById('hudTrackPill');
+      const hudTrackLabel = document.getElementById('hudTrackLabel');
+      const hudTrackLink = document.getElementById('hudTrackLink');
+      const trackNameInput = document.getElementById('trackNameInput');
+      const trackUrlInput = document.getElementById('trackUrlInput');
+      const bpmSyncToggle = document.getElementById('bpmSyncToggle');
+      const bpmControlBox = document.getElementById('bpmControlBox');
+      const freeSpeedBox = document.getElementById('freeSpeedBox');
+      const beatLed = document.getElementById('beatLed');
+      const bpmSlider = document.getElementById('bpmSlider');
+      const bpmInput = document.getElementById('bpmInput');
+      const tapTempoBtn = document.getElementById('tapTempoBtn');
+      const subdivisionSelect = document.getElementById('subdivisionSelect');
+      const speedSlider = document.getElementById('speedSlider');
+      const speedVal = document.getElementById('speedVal');
+
+      const quickAddBtn = document.getElementById('quickAddBtn');
+      const addSourceBtn = document.getElementById('addSourceBtn');
+      const removeSourceBtn = document.getElementById('removeSourceBtn');
+      const quickPinsBtn = document.getElementById('quickPinsBtn');
+      const pinsEyeOpen = document.getElementById('pinsEyeOpen');
+      const pinsEyeClosed = document.getElementById('pinsEyeClosed');
+
+      // Mode, sharpness, palette
+      const modeBtns = document.querySelectorAll('.mode-btn');
+      const presetBtns = document.querySelectorAll('.preset-btn');
+      const paletteSelect = document.getElementById('paletteSelect');
+      const sharpnessControl = document.getElementById('sharpnessControl');
+      const sharpnessSlider = document.getElementById('sharpnessSlider');
+      const sharpnessVal = document.getElementById('sharpnessVal');
+
+      // Active source editor inputs
+      const editorColorDot = document.getElementById('editorColorDot');
+      const editorTitle = document.getElementById('editorTitle');
+      const freqSlider = document.getElementById('freqSlider');
+      const freqVal = document.getElementById('freqVal');
+      const ampSlider = document.getElementById('ampSlider');
+      const ampVal = document.getElementById('ampVal');
+      const phaseSlider = document.getElementById('phaseSlider');
+      const phaseVal = document.getElementById('phaseVal');
+      const posXInput = document.getElementById('posXInput');
+      const posYInput = document.getElementById('posYInput');
+      const liveEquationBody = document.getElementById('liveEquationBody');
+      const equationModeLabel = document.getElementById('equationModeLabel');
+
+      // --- Utility: Toast Notification ---
+      let toastTimer = null;
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.remove('opacity-0');
+        toastEl.classList.add('opacity-100');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toastEl.classList.remove('opacity-100');
+          toastEl.classList.add('opacity-0');
+        }, 2200);
+      }
+
+      // --- WebGL Shaders ---
+      const VERT_SRC = `
+        attribute vec2 a_position;
+        void main() {
+          gl_Position = vec4(a_position, 0.0, 1.0);
+        }
+      `;
+
+      const FRAG_SRC = `
+        precision highp float;
+
+        uniform vec2 u_resolution;
+        uniform float u_time;
+        uniform int u_numSources;
+        uniform int u_mode;
+        uniform int u_palette;
+        uniform float u_sharpness;
+        uniform vec2 u_pos[${MAX_SOURCES}];
+        uniform vec3 u_params[${MAX_SOURCES}]; // x = freq (k), y = amp (A), z = phase (rad)
+
+        // Smooth procedural color palettes mapped from t in [0, 1]
+        vec3 paletteClassicChladni(float t) {
+          // Dark obsidian slate plate to warm shimmering gold/ivory sand
+          vec3 c0 = vec3(0.03, 0.035, 0.045);
+          vec3 c1 = vec3(0.24, 0.17, 0.09);
+          vec3 c2 = vec3(0.76, 0.59, 0.25);
+          vec3 c3 = vec3(0.99, 0.94, 0.78);
+          if (t < 0.35) return mix(c0, c1, t / 0.35);
+          if (t < 0.72) return mix(c1, c2, (t - 0.35) / 0.37);
+          return mix(c2, c3, (t - 0.72) / 0.28);
+        }
+
+        vec3 paletteViridis(float t) {
+          vec3 c0 = vec3(0.267, 0.005, 0.329);
+          vec3 c1 = vec3(0.229, 0.322, 0.545);
+          vec3 c2 = vec3(0.128, 0.567, 0.551);
+          vec3 c3 = vec3(0.369, 0.789, 0.383);
+          vec3 c4 = vec3(0.993, 0.906, 0.144);
+          if (t < 0.25) return mix(c0, c1, t * 4.0);
+          if (t < 0.50) return mix(c1, c2, (t - 0.25) * 4.0);
+          if (t < 0.75) return mix(c2, c3, (t - 0.50) * 4.0);
+          return mix(c3, c4, (t - 0.75) * 4.0);
+        }
+
+        vec3 palettePlasma(float t) {
+          vec3 c0 = vec3(0.050, 0.030, 0.528);
+          vec3 c1 = vec3(0.494, 0.012, 0.658);
+          vec3 c2 = vec3(0.798, 0.280, 0.469);
+          vec3 c3 = vec3(0.973, 0.580, 0.254);
+          vec3 c4 = vec3(0.940, 0.975, 0.131);
+          if (t < 0.25) return mix(c0, c1, t * 4.0);
+          if (t < 0.50) return mix(c1, c2, (t - 0.25) * 4.0);
+          if (t < 0.75) return mix(c2, c3, (t - 0.50) * 4.0);
+          return mix(c3, c4, (t - 0.75) * 4.0);
+        }
+
+        vec3 paletteInferno(float t) {
+          vec3 c0 = vec3(0.001, 0.000, 0.014);
+          vec3 c1 = vec3(0.342, 0.062, 0.429);
+          vec3 c2 = vec3(0.736, 0.216, 0.330);
+          vec3 c3 = vec3(0.978, 0.558, 0.035);
+          vec3 c4 = vec3(0.988, 0.998, 0.645);
+          if (t < 0.25) return mix(c0, c1, t * 4.0);
+          if (t < 0.50) return mix(c1, c2, (t - 0.25) * 4.0);
+          if (t < 0.75) return mix(c2, c3, (t - 0.50) * 4.0);
+          return mix(c3, c4, (t - 0.75) * 4.0);
+        }
+
+        vec3 paletteMagma(float t) {
+          vec3 c0 = vec3(0.001, 0.000, 0.014);
+          vec3 c1 = vec3(0.232, 0.059, 0.438);
+          vec3 c2 = vec3(0.550, 0.161, 0.506);
+          vec3 c3 = vec3(0.871, 0.289, 0.409);
+          vec3 c4 = vec3(0.987, 0.991, 0.750);
+          if (t < 0.25) return mix(c0, c1, t * 4.0);
+          if (t < 0.50) return mix(c1, c2, (t - 0.25) * 4.0);
+          if (t < 0.75) return mix(c2, c3, (t - 0.50) * 4.0);
+          return mix(c3, c4, (t - 0.75) * 4.0);
+        }
+
+        vec3 paletteElectricCyan(float t) {
+          vec3 c0 = vec3(0.01, 0.04, 0.09);
+          vec3 c1 = vec3(0.03, 0.28, 0.48);
+          vec3 c2 = vec3(0.05, 0.72, 0.92);
+          vec3 c3 = vec3(0.88, 0.99, 1.00);
+          if (t < 0.35) return mix(c0, c1, t / 0.35);
+          if (t < 0.72) return mix(c1, c2, (t - 0.35) / 0.37);
+          return mix(c2, c3, (t - 0.72) / 0.28);
+        }
+
+        vec3 paletteNeonSunset(float t) {
+          vec3 c0 = vec3(0.06, 0.02, 0.14);
+          vec3 c1 = vec3(0.55, 0.08, 0.46);
+          vec3 c2 = vec3(0.98, 0.34, 0.32);
+          vec3 c3 = vec3(1.00, 0.88, 0.42);
+          if (t < 0.33) return mix(c0, c1, t / 0.33);
+          if (t < 0.66) return mix(c1, c2, (t - 0.33) / 0.33);
+          return mix(c2, c3, (t - 0.66) / 0.34);
+        }
+
+        vec3 getColor(float t) {
+          t = clamp(t, 0.0, 1.0);
+          if (u_palette == 0) return paletteClassicChladni(t);
+          if (u_palette == 1) return paletteViridis(t);
+          if (u_palette == 2) return palettePlasma(t);
+          if (u_palette == 3) return paletteInferno(t);
+          if (u_palette == 4) return paletteMagma(t);
+          if (u_palette == 5) return paletteElectricCyan(t);
+          if (u_palette == 6) return paletteNeonSunset(t);
+          return vec3(t);
+        }
+
+        void main() {
+          // Normalize pixel coordinates to [0, 1] with Y flipped so (0,0) is top-left
+          vec2 uv = vec2(gl_FragCoord.x / u_resolution.x, 1.0 - gl_FragCoord.y / u_resolution.y);
+          float aspect = u_resolution.x / max(u_resolution.y, 1.0);
+
+          float sum = 0.0;
+          float totalAmp = 0.0;
+
+          for (int i = 0; i < ${MAX_SOURCES}; i++) {
+            if (i >= u_numSources) break;
+            vec2 diff = uv - u_pos[i];
+            // Correct aspect ratio so circular waves are never stretched
+            diff.x *= aspect;
+            float dist = length(diff);
+
+            float k = u_params[i].x;
+            float amp = u_params[i].y;
+            float phase = u_params[i].z;
+
+            // Angular velocity scaled slightly by k for physical wave dispersion feel
+            float omega = u_time * (2.2 + k * 0.035);
+            sum += amp * sin(dist * k - omega + phase);
+            totalAmp += amp;
+          }
+
+          float norm = (totalAmp > 0.0001) ? (sum / totalAmp) : 0.0;
+          float val = 0.0;
+
+          if (u_mode == 0) {
+            // Wave Field (signed amplitude mapped from [-1, 1] to [0, 1])
+            val = 0.5 + 0.5 * norm;
+          } else if (u_mode == 1) {
+            // Nodal Map / Chladni Sand (highlights zero-crossing lines where |Z| ≈ 0)
+            float absZ = abs(norm);
+            float sand = exp(-(absZ * absZ) / (2.0 * u_sharpness * u_sharpness));
+            val = pow(sand, 1.35);
+          } else {
+            // Interference Energy (|Z| heatmap)
+            val = abs(norm);
+          }
+
+          vec3 col = getColor(val);
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `;
+
+      // --- WebGL Initialization ---
+      let gl = null;
+      let program = null;
+      let uniforms = {};
+      let useWebGL = false;
+
+      function initWebGL() {
+        try {
+          gl = glCanvas.getContext('webgl', { antialias: false, preserveDrawingBuffer: false }) ||
+               glCanvas.getContext('experimental-webgl');
+          if (!gl) return false;
+
+          const compile = (type, src) => {
+            const s = gl.createShader(type);
+            gl.shaderSource(s, src);
+            gl.compileShader(s);
+            if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+              console.warn('Shader compile error:', gl.getShaderInfoLog(s));
+              return null;
+            }
+            return s;
+          };
+
+          const vert = compile(gl.VERTEX_SHADER, VERT_SRC);
+          const frag = compile(gl.FRAGMENT_SHADER, FRAG_SRC);
+          if (!vert || !frag) return false;
+
+          program = gl.createProgram();
+          gl.attachShader(program, vert);
+          gl.attachShader(program, frag);
+          gl.linkProgram(program);
+          if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+            console.warn('Program link error:', gl.getProgramInfoLog(program));
+            return false;
+          }
+
+          gl.useProgram(program);
+
+          // Fullscreen quad
+          const quadVerts = new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]);
+          const buffer = gl.createBuffer();
+          gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+          gl.bufferData(gl.ARRAY_BUFFER, quadVerts, gl.STATIC_DRAW);
+
+          const posLoc = gl.getAttribLocation(program, 'a_position');
+          gl.enableVertexAttribArray(posLoc);
+          gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+          // Cache uniform locations
+          uniforms = {
+            resolution: gl.getUniformLocation(program, 'u_resolution'),
+            time: gl.getUniformLocation(program, 'u_time'),
+            numSources: gl.getUniformLocation(program, 'u_numSources'),
+            mode: gl.getUniformLocation(program, 'u_mode'),
+            palette: gl.getUniformLocation(program, 'u_palette'),
+            sharpness: gl.getUniformLocation(program, 'u_sharpness'),
+            pos: gl.getUniformLocation(program, 'u_pos'),
+            params: gl.getUniformLocation(program, 'u_params')
+          };
+
+          return true;
+        } catch (err) {
+          console.warn('WebGL unavailable, falling back to 2D Canvas.', err);
+          return false;
+        }
+      }
+
+      // Reusable typed arrays for WebGL uniform uploads (zero GC pressure per frame)
+      const posBuffer = new Float32Array(MAX_SOURCES * 2);
+      const paramBuffer = new Float32Array(MAX_SOURCES * 3);
+
+      // --- 2D Canvas Fallback ---
+      const fbCtx = fallbackCanvas.getContext('2d');
+      let fbScale = 0.25; // lower internal res for smooth 2D fallback performance
+
+      function renderFallback2D() {
+        const w = fallbackCanvas.width;
+        const h = fallbackCanvas.height;
+        if (w <= 0 || h <= 0) return;
+        const img = fbCtx.createImageData(w, h);
+        const data = img.data;
+        const aspect = w / h;
+        const n = state.sources.length;
+        const sharpSq2 = 2.0 * state.sharpness * state.sharpness;
+
+        for (let py = 0; py < h; py++) {
+          const y = py / h;
+          for (let px = 0; px < w; px++) {
+            const x = px / w;
+            let sum = 0;
+            let totalAmp = 0;
+            for (let i = 0; i < n; i++) {
+              const s = state.sources[i];
+              const dx = (x - s.x) * aspect;
+              const dy = y - s.y;
+              const dist = Math.sqrt(dx * dx + dy * dy);
+              const omega = state.time * (2.2 + s.freq * 0.035);
+              sum += s.amp * Math.sin(dist * s.freq - omega + s.phase);
+              totalAmp += s.amp;
+            }
+            const norm = totalAmp > 0.0001 ? sum / totalAmp : 0;
+            let val = 0;
+            if (state.mode === 0) val = 0.5 + 0.5 * norm;
+            else if (state.mode === 1) val = Math.pow(Math.exp(-(norm * norm) / sharpSq2), 1.35);
+            else val = Math.abs(norm);
+
+            const idx = (py * w + px) * 4;
+            const c = Math.max(0, Math.min(255, Math.floor(val * 255)));
+            if (state.palette === 0) {
+              data[idx] = c;
+              data[idx + 1] = Math.floor(c * 0.85);
+              data[idx + 2] = Math.floor(c * 0.48);
+            } else {
+              data[idx] = c;
+              data[idx + 1] = c;
+              data[idx + 2] = c;
+            }
+            data[idx + 3] = 255;
+          }
+        }
+        fbCtx.putImageData(img, 0, 0);
+      }
+
+      // --- Resize Handling ---
+      function handleResize() {
+        const rect = viewportContainer.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        if (useWebGL) {
+          glCanvas.width = Math.max(1, Math.floor(rect.width * dpr));
+          glCanvas.height = Math.max(1, Math.floor(rect.height * dpr));
+          gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+        } else {
+          fallbackCanvas.width = Math.max(1, Math.floor(rect.width * fbScale));
+          fallbackCanvas.height = Math.max(1, Math.floor(rect.height * fbScale));
+        }
+        updatePinsPosition();
+      }
+
+      // --- Pin Overlay Management ---
+      function rebuildPins() {
+        pinsOverlay.innerHTML = '';
+        if (!state.showPins) return;
+
+        state.sources.forEach((src, i) => {
+          const isSelected = i === state.selectedIndex;
+          const color = SOURCE_COLORS[i % SOURCE_COLORS.length];
+
+          const pin = document.createElement('div');
+          pin.className = 'pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex items-center justify-center cursor-grab active:cursor-grabbing group';
+          pin.style.left = `${src.x * 100}%`;
+          pin.style.top = `${src.y * 100}%`;
+          pin.style.zIndex = isSelected ? '25' : '15';
+          pin.dataset.index = String(i);
+
+          pin.innerHTML = `
+            ${isSelected ? `<div class="pin-active-ring absolute w-8 h-8 rounded-full border-2" style="border-color:${color}"></div>` : ''}
+            <div class="relative flex items-center justify-center rounded-full font-mono font-bold text-[10px] transition-transform duration-100 ${isSelected ? 'w-7 h-7 scale-110 ring-2 ring-white/90 shadow-lg' : 'w-6 h-6 opacity-85 hover:opacity-100 hover:scale-110 ring-1 ring-black/60'}"
+                 style="background-color:${isSelected ? color : '#0f172a'}; color:${isSelected ? '#020617' : color}; border: 2px solid ${color}; box-shadow: 0 0 12px ${color}66;">
+              ${i + 1}
+            </div>
+          `;
+
+          pin.addEventListener('pointerdown', (e) => {
+            e.stopPropagation();
+            state.selectedIndex = i;
+            state.draggingIndex = i;
+            pin.setPointerCapture(e.pointerId);
+            syncUI();
+            // NOTE: do not rebuildPins() here — replacing the pin element
+            // destroys pointer capture and breaks the drag. Rebuild on release.
+          });
+
+          pin.addEventListener('pointermove', (e) => {
+            if (state.draggingIndex !== i) return;
+            const rect = viewportContainer.getBoundingClientRect();
+            const nx = Math.max(0.0, Math.min(1.0, (e.clientX - rect.left) / rect.width));
+            const ny = Math.max(0.0, Math.min(1.0, (e.clientY - rect.top) / rect.height));
+            state.sources[i].x = nx;
+            state.sources[i].y = ny;
+            pin.style.left = `${nx * 100}%`;
+            pin.style.top = `${ny * 100}%`;
+            updateCoordinateReadouts();
+          });
+
+          const endDrag = (e) => {
+            if (state.draggingIndex === i) {
+              state.draggingIndex = -1;
+              if (pin.hasPointerCapture(e.pointerId)) {
+                pin.releasePointerCapture(e.pointerId);
+              }
+              rebuildPins();
+            }
+          };
+          pin.addEventListener('pointerup', endDrag);
+          pin.addEventListener('pointercancel', endDrag);
+
+          pinsOverlay.appendChild(pin);
+        });
+      }
+
+      function updatePinsPosition() {
+        if (!state.showPins) return;
+        const children = pinsOverlay.children;
+        for (let i = 0; i < children.length && i < state.sources.length; i++) {
+          children[i].style.left = `${state.sources[i].x * 100}%`;
+          children[i].style.top = `${state.sources[i].y * 100}%`;
+        }
+      }
+
+      // --- UI Synchronization ---
+      function updateLiveEquation() {
+        if (!liveEquationBody) return;
+        if (equationModeLabel) {
+          equationModeLabel.textContent =
+            state.mode === 0 ? '±Z (Field)' :
+            state.mode === 1 ? '|Z| ≈ 0 (Nodes)' :
+            '|Z| (Energy)';
+        }
+
+        const totalAmp = state.sources.reduce((sum, src) => sum + src.amp, 0);
+        const lines = state.sources.map((src, i) => {
+          const color = SOURCE_COLORS[i % SOURCE_COLORS.length];
+          const phaseStr = src.phase === 0 ? '' : ` + ${src.phase.toFixed(2)}`;
+          const isSelected = i === state.selectedIndex;
+          const prefix = i === 0 ? ' ' : '+';
+          const bg = isSelected ? 'bg-surface-700/70 px-1.5 py-0.5 rounded' : 'px-1.5 py-0.5';
+          return `<div class="${bg}">` +
+            `<span style="color:${color}" class="font-semibold">${prefix} S${i + 1}:</span> ` +
+            `<span class="text-slate-200">${src.amp.toFixed(2)}·sin(${src.freq.toFixed(1)}·√[(x−${src.x.toFixed(2)})²+(y−${src.y.toFixed(2)})²] − ωt${phaseStr})</span>` +
+          `</div>`;
+        });
+        lines.push(`<div class="text-slate-500 pt-1 border-t border-slate-800/80 px-1.5">ΣA = ${totalAmp.toFixed(2)} (normalization)</div>`);
+        liveEquationBody.innerHTML = lines.join('');
+      }
+
+      function updateCoordinateReadouts() {
+        const s = state.sources[state.selectedIndex];
+        if (!s) return;
+        if (document.activeElement !== posXInput) posXInput.value = s.x.toFixed(2);
+        if (document.activeElement !== posYInput) posYInput.value = s.y.toFixed(2);
+        hudActiveText.textContent = `S${state.selectedIndex + 1} (${s.x.toFixed(2)}, ${s.y.toFixed(2)}) · k=${s.freq.toFixed(1)}`;
+        updateLiveEquation();
+      }
+
+      function syncUI() {
+        const n = state.sources.length;
+        hudSourceCount.textContent = `${n}/${MAX_SOURCES} Sources`;
+        sidebarSourceCount.textContent = String(n);
+
+        // Source selector buttons
+        sourceList.innerHTML = '';
+        state.sources.forEach((src, i) => {
+          const isSelected = i === state.selectedIndex;
+          const color = SOURCE_COLORS[i % SOURCE_COLORS.length];
+          const btn = document.createElement('button');
+          btn.className = `flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-mono font-medium border transition ${
+            isSelected
+              ? 'bg-surface-600 border-sky-400/70 text-white shadow'
+              : 'bg-surface-900/50 border-slate-700/70 text-slate-400 hover:text-slate-200 hover:bg-surface-700'
+          }`;
+          btn.innerHTML = `<span class="w-2 h-2 rounded-full" style="background:${color}"></span>S${i + 1}`;
+          btn.addEventListener('click', () => {
+            state.selectedIndex = i;
+            syncUI();
+            rebuildPins();
+          });
+          sourceList.appendChild(btn);
+        });
+
+        // Active source editor
+        const s = state.sources[state.selectedIndex];
+        if (s) {
+          const color = SOURCE_COLORS[state.selectedIndex % SOURCE_COLORS.length];
+          editorColorDot.style.backgroundColor = color;
+          editorTitle.textContent = `Source ${state.selectedIndex + 1}`;
+          freqSlider.value = s.freq;
+          freqVal.textContent = s.freq.toFixed(1);
+          ampSlider.value = s.amp;
+          ampVal.textContent = s.amp.toFixed(2);
+          const deg = Math.round((s.phase * 180) / Math.PI);
+          phaseSlider.value = deg;
+          phaseVal.textContent = `${deg}°`;
+          updateCoordinateReadouts();
+        }
+
+        removeSourceBtn.disabled = n <= 1;
+
+        // Mode buttons styling
+        modeBtns.forEach(btn => {
+          const m = Number(btn.dataset.mode);
+          if (m === state.mode) {
+            btn.className = 'mode-btn flex items-center justify-between px-3 py-2 rounded-lg border text-xs font-medium transition bg-sky-500/20 border-sky-500/50 text-sky-200';
+          } else {
+            btn.className = 'mode-btn flex items-center justify-between px-3 py-2 rounded-lg border text-xs font-medium transition bg-surface-700/40 border-slate-700/60 text-slate-300 hover:bg-surface-700';
+          }
+        });
+
+        sharpnessControl.style.display = state.mode === 1 ? 'block' : 'none';
+        paletteSelect.value = String(state.palette);
+
+        // Play / Pause indicators
+        playToggleBtn.textContent = state.playing ? 'Pause' : 'Play';
+        quickPauseIcon.classList.toggle('hidden', !state.playing);
+        quickPlayIcon.classList.toggle('hidden', state.playing);
+        statusPing.classList.toggle('hidden', !state.playing);
+        statusDot.className = `relative inline-flex rounded-full h-2.5 w-2.5 ${state.playing ? 'bg-sky-500' : 'bg-amber-500'}`;
+
+        // BPM Sync / Free Speed UI
+        bpmSyncToggle.textContent = state.bpmSync ? 'BPM: ON' : 'BPM: OFF';
+        bpmSyncToggle.className = `text-[10px] font-mono font-medium px-2 py-1 rounded-md border transition ${
+          state.bpmSync
+            ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+            : 'bg-surface-700 border-slate-600 text-slate-400 hover:text-slate-200'
+        }`;
+        bpmControlBox.classList.toggle('hidden', !state.bpmSync);
+        freeSpeedBox.classList.toggle('hidden', state.bpmSync);
+        bpmSlider.value = String(state.bpm);
+        bpmInput.value = String(state.bpm);
+        subdivisionSelect.value = String(state.subdivision);
+        speedSlider.value = String(state.speed);
+        speedVal.textContent = `${state.speed.toFixed(1)}×`;
+
+        // Pins toggle icons
+        pinsEyeOpen.classList.toggle('hidden', !state.showPins);
+        pinsEyeClosed.classList.toggle('hidden', state.showPins);
+
+        // Paired track inputs & HUD pill
+        if (trackNameInput && document.activeElement !== trackNameInput) {
+          trackNameInput.value = state.trackName || '';
+        }
+        if (trackUrlInput && document.activeElement !== trackUrlInput) {
+          trackUrlInput.value = state.trackUrl || '';
+        }
+        updateTrackHUD();
+
+        updateLiveEquation();
+      }
+
+      // Safely validate external music links (only http/https allowed)
+      function getSafeUrl(raw) {
+        if (!raw) return '';
+        try {
+          const u = new URL(raw.trim());
+          return (u.protocol === 'https:' || u.protocol === 'http:') ? u.href : '';
+        } catch (_) {
+          return '';
+        }
+      }
+
+      function updateTrackHUD() {
+        const name = (state.trackName || '').trim();
+        const safeUrl = getSafeUrl(state.trackUrl);
+        if (!name && !safeUrl) {
+          hudTrackPill.classList.add('hidden');
+          hudTrackPill.classList.remove('flex');
+          return;
+        }
+        hudTrackPill.classList.remove('hidden');
+        hudTrackPill.classList.add('flex');
+        hudTrackLabel.textContent = name || 'Listen to paired track';
+        if (safeUrl) {
+          hudTrackLink.href = safeUrl;
+          hudTrackLink.classList.remove('hidden');
+          hudTrackLink.classList.add('inline-flex');
+        } else {
+          hudTrackLink.classList.add('hidden');
+          hudTrackLink.classList.remove('inline-flex');
+        }
+      }
+
+      // --- URL-Hash Pattern Sharing ---
+      function encodePatternToHash() {
+        const payload = {
+          m: state.mode,
+          p: state.palette,
+          s: Number(state.sharpness.toFixed(2)),
+          b: state.bpm,
+          sub: state.subdivision,
+          sync: state.bpmSync ? 1 : 0,
+          spd: Number(state.speed.toFixed(1)),
+          src: state.sources.map(src => [
+            Number(src.x.toFixed(3)),
+            Number(src.y.toFixed(3)),
+            Number(src.freq.toFixed(1)),
+            Number(src.amp.toFixed(2)),
+            Number(src.phase.toFixed(2))
+          ])
+        };
+        if (state.trackName && state.trackName.trim()) {
+          payload.tn = state.trackName.trim().slice(0, 80);
+        }
+        if (state.trackUrl && state.trackUrl.trim()) {
+          payload.tu = state.trackUrl.trim().slice(0, 250);
+        }
+        const json = JSON.stringify(payload);
+        const b64 = btoa(unescape(encodeURIComponent(json)))
+          .replace(/\+/g, '-')
+          .replace(/\//g, '_')
+          .replace(/=+$/, '');
+        return `#p=${b64}`;
+      }
+
+      function decodePatternFromHash() {
+        const hash = window.location.hash || '';
+        if (!hash.startsWith('#p=')) return false;
+        try {
+          let b64 = hash.slice(3).replace(/-/g, '+').replace(/_/g, '/');
+          while (b64.length % 4) b64 += '=';
+          const json = decodeURIComponent(escape(atob(b64)));
+          const data = JSON.parse(json);
+          if (!data || !Array.isArray(data.src) || data.src.length === 0) return false;
+
+          // NOTE: use Number.isFinite instead of `|| default` so legitimate
+          // 0 values (e.g. amp=0, x=0) are preserved instead of replaced.
+          const numOr = (v, dflt) => { const n = Number(v); return Number.isFinite(n) ? n : dflt; };
+          state.sources = data.src.slice(0, MAX_SOURCES).map(arr => {
+            const a = Array.isArray(arr) ? arr : [];
+            return {
+              x: Math.max(0, Math.min(1, numOr(a[0], 0.5))),
+              y: Math.max(0, Math.min(1, numOr(a[1], 0.5))),
+              freq: Math.max(4, Math.min(110, numOr(a[2], 28))),
+              amp: Math.max(0, Math.min(2.5, numOr(a[3], 1))),
+              phase: numOr(a[4], 0)
+            };
+          });
+          if (typeof data.m === 'number') state.mode = Math.max(0, Math.min(2, data.m));
+          if (typeof data.p === 'number') state.palette = Math.max(0, Math.min(7, data.p));
+          if (typeof data.s === 'number') state.sharpness = Math.max(0.03, Math.min(0.45, data.s));
+          if (typeof data.b === 'number') state.bpm = Math.max(60, Math.min(200, Math.round(data.b)));
+          if (typeof data.sub === 'number' && [0.25, 0.5, 1, 2, 4].includes(data.sub)) state.subdivision = data.sub;
+          if (typeof data.sync === 'number') state.bpmSync = data.sync === 1;
+          if (typeof data.spd === 'number' && Number.isFinite(data.spd)) state.speed = Math.max(0, Math.min(4, data.spd));
+          state.trackName = typeof data.tn === 'string' ? data.tn.slice(0, 80) : '';
+          state.trackUrl = typeof data.tu === 'string' ? data.tu.slice(0, 250) : '';
+          state.selectedIndex = 0;
+          return true;
+        } catch (err) {
+          console.warn('Could not decode pattern hash:', err);
+          return false;
+        }
+      }
+
+      function copyShareLink() {
+        const hash = encodePatternToHash();
+        try {
+          window.history.replaceState(null, '', hash);
+        } catch (_) {
+          window.location.hash = hash;
+        }
+        const url = window.location.href;
+        // Use execCommand('copy') for reliable iFrame/sandbox compatibility
+        const ta = document.createElement('textarea');
+        ta.value = url;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        try {
+          const copied = document.execCommand('copy');
+          showToast(copied ? 'Link copied! Share this URL to send your pattern.' : 'Pattern URL updated in the address bar — copy it from there.');
+        } catch (err) {
+          showToast('Pattern URL updated in address bar.');
+        }
+        document.body.removeChild(ta);
+      }
+
+      // --- Tap Tempo ---
+      let tapTimes = [];
+      function handleTapTempo() {
+        const now = performance.now();
+        if (tapTimes.length > 0 && now - tapTimes[tapTimes.length - 1] > 2000) {
+          tapTimes = [];
+        }
+        tapTimes.push(now);
+        if (tapTimes.length > 6) tapTimes.shift();
+
+        // Trigger instant visual LED flash on tap
+        beatLed.classList.add('flash');
+        setTimeout(() => beatLed.classList.remove('flash'), 95);
+
+        if (tapTimes.length >= 2) {
+          let totalDiff = 0;
+          for (let i = 1; i < tapTimes.length; i++) {
+            totalDiff += tapTimes[i] - tapTimes[i - 1];
+          }
+          const avgMs = totalDiff / (tapTimes.length - 1);
+          const bpm = Math.max(60, Math.min(200, Math.round(60000 / avgMs)));
+          state.bpm = bpm;
+          state.bpmSync = true;
+          syncUI();
+        }
+      }
+
+      // --- Source Manipulation ---
+      function addSource(x = 0.5, y = 0.5) {
+        if (state.sources.length >= MAX_SOURCES) {
+          showToast(`Maximum of ${MAX_SOURCES} wave sources reached.`);
+          return;
+        }
+        // Slight random offset if adding via button
+        const jitterX = (x === 0.5 && y === 0.5) ? (Math.random() - 0.5) * 0.25 : 0;
+        const jitterY = (x === 0.5 && y === 0.5) ? (Math.random() - 0.5) * 0.25 : 0;
+        state.sources.push({
+          x: Math.max(0.05, Math.min(0.95, x + jitterX)),
+          y: Math.max(0.05, Math.min(0.95, y + jitterY)),
+          freq: 28.0,
+          amp: 1.0,
+          phase: 0.0
+        });
+        state.selectedIndex = state.sources.length - 1;
+        syncUI();
+        rebuildPins();
+        showToast(`Added Source ${state.sources.length}`);
+      }
+
+      function removeSelectedSource() {
+        if (state.sources.length <= 1) return;
+        state.sources.splice(state.selectedIndex, 1);
+        state.selectedIndex = Math.max(0, state.selectedIndex - 1);
+        syncUI();
+        rebuildPins();
+      }
+
+      // --- Presets ---
+      function applyPreset(name) {
+        if (name === 'dipole') {
+          state.sources = [
+            { x: 0.36, y: 0.50, freq: 30, amp: 1.0, phase: 0 },
+            { x: 0.64, y: 0.50, freq: 30, amp: 1.0, phase: Math.PI }
+          ];
+          state.mode = 1;
+        } else if (name === 'quadrupole') {
+          state.sources = [
+            { x: 0.50, y: 0.24, freq: 34, amp: 1.0, phase: 0 },
+            { x: 0.30, y: 0.68, freq: 34, amp: 1.0, phase: 0 },
+            { x: 0.70, y: 0.68, freq: 34, amp: 1.0, phase: 0 }
+          ];
+          state.mode = 1;
+        } else if (name === 'square') {
+          state.sources = [
+            { x: 0.28, y: 0.25, freq: 36, amp: 1.0, phase: 0 },
+            { x: 0.72, y: 0.25, freq: 36, amp: 1.0, phase: Math.PI },
+            { x: 0.28, y: 0.75, freq: 36, amp: 1.0, phase: Math.PI },
+            { x: 0.72, y: 0.75, freq: 36, amp: 1.0, phase: 0 }
+          ];
+          state.mode = 1;
+        } else if (name === 'beat') {
+          state.sources = [
+            { x: 0.34, y: 0.50, freq: 26, amp: 1.0, phase: 0 },
+            { x: 0.66, y: 0.50, freq: 29, amp: 1.0, phase: 0 }
+          ];
+          state.mode = 1;
+          state.playing = true;
+        }
+        state.selectedIndex = 0;
+        syncUI();
+        rebuildPins();
+        showToast(`Preset loaded: ${name.charAt(0).toUpperCase() + name.slice(1)}`);
+      }
+
+      // --- Event Listeners ---
+      window.addEventListener('resize', handleResize);
+
+      // Double click on canvas to add source at cursor
+      viewportContainer.addEventListener('dblclick', (e) => {
+        if (e.target !== glCanvas && e.target !== fallbackCanvas) return;
+        const rect = viewportContainer.getBoundingClientRect();
+        const nx = (e.clientX - rect.left) / rect.width;
+        const ny = (e.clientY - rect.top) / rect.height;
+        addSource(nx, ny);
+      });
+
+      // Sidebar collapse/expand
+      closeSidebarBtn.addEventListener('click', () => {
+        sidebar.classList.add('hidden');
+        openSidebarBtn.classList.remove('hidden');
+        setTimeout(handleResize, 20);
+      });
+      openSidebarBtn.addEventListener('click', () => {
+        sidebar.classList.remove('hidden');
+        openSidebarBtn.classList.add('hidden');
+        setTimeout(handleResize, 20);
+      });
+
+      // Play / Pause
+      const togglePlay = () => {
+        state.playing = !state.playing;
+        syncUI();
+      };
+      playToggleBtn.addEventListener('click', togglePlay);
+      quickPlayBtn.addEventListener('click', togglePlay);
+
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'Space' && !['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(e.target.tagName)) {
+          e.preventDefault();
+          togglePlay();
+        }
+      });
+
+      speedSlider.addEventListener('input', () => {
+        state.speed = parseFloat(speedSlider.value);
+        speedVal.textContent = `${state.speed.toFixed(1)}×`;
+      });
+
+      // Share Pattern button
+      sharePatternBtn.addEventListener('click', copyShareLink);
+
+      // Paired Track inputs (live-update HUD pill)
+      trackNameInput.addEventListener('input', () => {
+        state.trackName = trackNameInput.value;
+        updateTrackHUD();
+      });
+      trackUrlInput.addEventListener('input', () => {
+        state.trackUrl = trackUrlInput.value;
+        updateTrackHUD();
+      });
+
+      // BPM Sync controls
+      bpmSyncToggle.addEventListener('click', () => {
+        state.bpmSync = !state.bpmSync;
+        syncUI();
+      });
+      bpmSlider.addEventListener('input', () => {
+        state.bpm = Math.max(60, Math.min(200, Number(bpmSlider.value)));
+        bpmInput.value = String(state.bpm);
+      });
+      bpmInput.addEventListener('input', () => {
+        const v = Number(bpmInput.value);
+        if (!Number.isNaN(v)) {
+          state.bpm = Math.max(60, Math.min(200, Math.round(v)));
+          bpmSlider.value = String(state.bpm);
+        }
+      });
+      subdivisionSelect.addEventListener('change', () => {
+        state.subdivision = parseFloat(subdivisionSelect.value);
+      });
+      tapTempoBtn.addEventListener('click', handleTapTempo);
+
+      // Add / Remove
+      addSourceBtn.addEventListener('click', () => addSource(0.5, 0.5));
+      quickAddBtn.addEventListener('click', () => addSource(0.5, 0.5));
+      removeSourceBtn.addEventListener('click', removeSelectedSource);
+
+      // Pins visibility
+      quickPinsBtn.addEventListener('click', () => {
+        state.showPins = !state.showPins;
+        rebuildPins();
+        syncUI();
+      });
+
+      // Visualization Mode
+      modeBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.mode = Number(btn.dataset.mode);
+          syncUI();
+        });
+      });
+
+      // Sharpness & Palette
+      sharpnessSlider.addEventListener('input', () => {
+        state.sharpness = parseFloat(sharpnessSlider.value);
+        sharpnessVal.textContent = state.sharpness.toFixed(2);
+      });
+      paletteSelect.addEventListener('change', () => {
+        state.palette = Number(paletteSelect.value);
+      });
+
+      // Presets
+      presetBtns.forEach(btn => {
+        btn.addEventListener('click', () => applyPreset(btn.dataset.preset));
+      });
+
+      // Active Source sliders
+      freqSlider.addEventListener('input', () => {
+        const s = state.sources[state.selectedIndex];
+        s.freq = parseFloat(freqSlider.value);
+        freqVal.textContent = s.freq.toFixed(1);
+        updateCoordinateReadouts();
+      });
+      ampSlider.addEventListener('input', () => {
+        const s = state.sources[state.selectedIndex];
+        s.amp = parseFloat(ampSlider.value);
+        ampVal.textContent = s.amp.toFixed(2);
+        updateLiveEquation();
+      });
+      phaseSlider.addEventListener('input', () => {
+        const s = state.sources[state.selectedIndex];
+        const deg = Number(phaseSlider.value);
+        s.phase = (deg * Math.PI) / 180;
+        phaseVal.textContent = `${deg}°`;
+        updateLiveEquation();
+      });
+      posXInput.addEventListener('input', () => {
+        const s = state.sources[state.selectedIndex];
+        const v = parseFloat(posXInput.value);
+        if (!Number.isNaN(v)) {
+          s.x = Math.max(0, Math.min(1, v));
+          updatePinsPosition();
+          updateCoordinateReadouts();
+        }
+      });
+      posYInput.addEventListener('input', () => {
+        const s = state.sources[state.selectedIndex];
+        const v = parseFloat(posYInput.value);
+        if (!Number.isNaN(v)) {
+          s.y = Math.max(0, Math.min(1, v));
+          updatePinsPosition();
+          updateCoordinateReadouts();
+        }
+      });
+
+      // --- Main Animation Loop ---
+      let lastTime = performance.now();
+      let fpsFrames = 0;
+      let fpsLastCheck = performance.now();
+
+      function render(now) {
+        const dt = Math.min((now - lastTime) / 1000, 0.1);
+        lastTime = now;
+
+        if (state.playing) {
+          if (state.bpmSync) {
+            const beatsPerSec = state.bpm / 60.0;
+            // Advance wave time locked to BPM * subdivision
+            state.time += dt * beatsPerSec * state.subdivision;
+            // Flash the beat LED on every whole beat
+            const prevBeat = Math.floor(state.beatPhase);
+            state.beatPhase += dt * beatsPerSec;
+            if (Math.floor(state.beatPhase) > prevBeat) {
+              beatLed.classList.add('flash');
+              setTimeout(() => beatLed.classList.remove('flash'), 90);
+            }
+          } else {
+            state.time += dt * state.speed;
+          }
+        }
+
+        if (useWebGL) {
+          const n = state.sources.length;
+          for (let i = 0; i < MAX_SOURCES; i++) {
+            if (i < n) {
+              const s = state.sources[i];
+              posBuffer[i * 2] = s.x;
+              posBuffer[i * 2 + 1] = s.y;
+              paramBuffer[i * 3] = s.freq;
+              paramBuffer[i * 3 + 1] = s.amp;
+              paramBuffer[i * 3 + 2] = s.phase;
+            }
+          }
+
+          gl.uniform2f(uniforms.resolution, glCanvas.width, glCanvas.height);
+          gl.uniform1f(uniforms.time, state.time);
+          gl.uniform1i(uniforms.numSources, n);
+          gl.uniform1i(uniforms.mode, state.mode);
+          gl.uniform1i(uniforms.palette, state.palette);
+          gl.uniform1f(uniforms.sharpness, state.sharpness);
+          gl.uniform2fv(uniforms.pos, posBuffer);
+          gl.uniform3fv(uniforms.params, paramBuffer);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        } else {
+          renderFallback2D();
+        }
+
+        // FPS readout update every 500ms
+        fpsFrames++;
+        if (now - fpsLastCheck >= 500) {
+          const fps = Math.round((fpsFrames * 1000) / (now - fpsLastCheck));
+          fpsCounter.textContent = `${fps} FPS`;
+          fpsFrames = 0;
+          fpsLastCheck = now;
+        }
+
+        requestAnimationFrame(render);
+      }
+
+      // --- Boot ---
+      window.addEventListener('load', () => {
+        useWebGL = initWebGL();
+        if (!useWebGL) {
+          glCanvas.classList.add('hidden');
+          fallbackCanvas.classList.remove('hidden');
+          rendererBadge.textContent = 'Canvas 2D';
+        }
+        const loadedFromHash = decodePatternFromHash();
+        handleResize();
+        syncUI();
+        rebuildPins();
+        if (loadedFromHash) {
+          showToast('Shared pattern loaded!');
+        }
+        requestAnimationFrame(render);
+      });
+    })();
+  </script>
+</body>
+</html>
