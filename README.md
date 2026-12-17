@@ -47,6 +47,15 @@ start index.html       # Windows (Command Prompt)
 
 ---
 
+## Local Development
+
+Run `make dev` from the repo root and open [http://127.0.0.1:8080/](http://127.0.0.1:8080/).
+Refresh after editing `index.html`. Press Ctrl+C in the same terminal to stop and remove the container.
+
+For detached mode, run `docker compose up -d`. Stop it with `docker compose down`.
+
+Alternatively, run `python3 -m http.server 8000 --bind 127.0.0.1` and open [http://127.0.0.1:8000/](http://127.0.0.1:8000/).
+
 ## What It Does
 
 A traditional Chladni plate uses sand and a single vibrating frequency to reveal **nodal lines**—quiet areas where the plate stands still. This simulator lets you go further by placing **up to 16 independent wave sources** on a 2D plane and watching their waves overlap in real time.
