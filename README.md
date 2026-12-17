@@ -117,7 +117,7 @@ In **Nodal Map** mode, sand accumulation is approximated with a Gaussian curve c
 
 ## Technical Overview (For Developers)
 
-* **Single-File Architecture:** Pure HTML/CSS/JS with no build step, bundler, or backend.
+* **Single-File Architecture:** Pure HTML/CSS/JS in one file — no backend, bundler, or runtime dependencies (Tailwind utilities are pre-compiled and inlined).
 
 * **GPU Rendering:** Uses a custom **WebGL GLSL fragment shader** to evaluate up to 16 wave sources per pixel in parallel at 60 FPS with zero per-frame garbage collection (reusable `Float32Array` uniform buffers).
 
@@ -125,7 +125,7 @@ In **Nodal Map** mode, sand accumulation is approximated with a Gaussian curve c
 
 * **State Serialization:** Share links serialize the active configuration to URL-safe Base64 inside the URL hash (`#p=...`).
 
-* **Styling:** Uses Tailwind CSS via CDN and Google Fonts (`Inter` and `JetBrains Mono`) for the UI shell — so the page needs internet access when first loaded; the wave math itself runs fully locally.
+* **Styling:** Tailwind CSS utility classes, pre-compiled ahead of time and inlined into this single file — no CDN and no web fonts, so it works fully offline (the UI uses `Inter`/`JetBrains Mono` if installed, otherwise system font fallbacks). If you add new utility classes, regenerate that `<style>` block with the Tailwind v3 CLI (`npx tailwindcss@3 -i input.css -o utilities.css --minify`, where `input.css` contains the `@tailwind` directives and the config sets `darkMode: 'class'`, the `surface` palette, and the Inter/JetBrains Mono font stacks) and replace the generated block in `index.html`.
 
 ### Browser Compatibility
 
