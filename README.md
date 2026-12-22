@@ -1,4 +1,4 @@
-# Chladni Lab — 2D Chladni & Wave Interference Simulator
+# Chladni Lab — 2D and 3D Wave Interference Simulator
 
 An interactive, GPU-accelerated browser app for exploring **Chladni patterns**, **2D wave interference**, and **acoustic superposition** in real time.
 
@@ -14,30 +14,42 @@ With Docker Compose running, start the Vite server from the repo root.
 make dev
 ```
 
-Open [http://127.0.0.1:8080/](http://127.0.0.1:8080/). Save a Svelte component or CSS file in `src/` to see updates in the browser. Editing a component can reset its local state, including playback if you edit the player.
+Open [http://127.0.0.1:8080/](http://127.0.0.1:8080/) when Vite is ready. The first run builds a Rust and Node image. Docker keeps the Cargo build cache across restarts.
 
-Press Ctrl+C in the same terminal to stop and remove the container. For detached mode, use `docker compose up -d` and `docker compose down`.
+- Svelte and CSS edits hot reload. Editing the player itself can reset playback.
+- Rust and GLSL edits in `renderer/src/` trigger a WASM rebuild and a page refresh. If compilation fails, fix the error and save again. The previous module stays loaded.
+- Press Ctrl+C to stop and remove the container. For detached mode, use `docker compose up -d --build` and `docker compose down`.
 
-To run directly on Node.js 24, use `npm ci` and `npm run dev` on the same port.
+### Build cleanup
+
+Run `make clean-preview` to preview stale Cargo files. Run `make clean` to remove artifacts older than seven days from this project's Docker target volume. Both commands use `cargo-sweep`.
+
+### Running without Docker
+
+Use Node.js 24 and Rust 1.92 with the WASM target. The `wasm-bindgen` CLI version must match `renderer/Cargo.lock`.
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.100 --locked
+npm ci
+npm run dev
+```
+
+For local build cleanup, install `cargo-sweep` and preview with `cargo sweep --dry-run --time 7 renderer`. Omit `--dry-run` to prune.
 
 ## Standalone HTML
 
-With Node.js 24 installed, run these commands in the repo root.
-
-```sh
-npm ci
-npm run build
-```
-
-Open `dist/index.html` directly in a browser for offline use. This single file includes the app, styles and shaders. For static hosting, publish `dist/`. The root `index.html` is Vite's source entry point.
+After the local setup, run `npm run build` and open `dist/index.html` directly in a browser. The single file includes the WASM, styles and shaders. For static hosting, publish `dist/`. The root `index.html` is Vite's source entry point.
 
 ## What It Does
 
 A traditional Chladni plate uses sand and a single vibrating frequency to reveal **nodal lines**—quiet areas where the plate stands still. This simulator lets you go further by placing **up to 16 independent wave sources** on a 2D plane and watching their waves overlap in real time.
 
+* **3D surface** — Click **3D** in the bottom toolbar to see wave displacement as height. Drag to orbit, scroll to zoom and double-click to reset the camera. Edit sources in the sidebar or toggle back to 2D to drag pins. Share links remember the view and open at the default camera angle.
+
 * **Draggable Focal Points:** Click and drag numbered pins directly on the `(X, Y)` canvas.
 
-* **Double-Click to Add:** Double-click anywhere on the canvas to drop a new wave source.
+* **Double-Click to Add:** Double-click anywhere on the 2D canvas to drop a new wave source.
 
 * **3 Visualization Modes:**
 
@@ -78,7 +90,7 @@ A traditional Chladni plate uses sand and a single vibrating frequency to reveal
 | Action | How | 
 | ----- | ----- | 
 | Move a wave source | Drag its numbered pin on the canvas | 
-| Add a new source | Double-click the canvas or click **Add Point** | 
+| Add a new source | Double-click the 2D canvas or click **Add Point** |
 | Play / Pause | Press **`Space`** or click the Play/Pause button | 
 | Hide / Show pins | Click **Pins** in the bottom-left bar | 
 | Collapse controls | Click the `»` button at the top-right of the sidebar | 
@@ -115,9 +127,11 @@ In **Nodal Map** mode, sand accumulation is approximated with a Gaussian curve c
 
 * **App** — Svelte 5 components share simulation settings in `src/simulation.svelte.js`. Vite bundles the app into one offline HTML file. Audio processing and storage stay in the browser.
 
-* **GPU Rendering:** Uses a custom **WebGL GLSL fragment shader** to evaluate up to 16 wave sources per pixel in parallel at 60 FPS with zero per-frame garbage collection (reusable `Float32Array` uniform buffers).
+* **Renderer** — `renderer/src/lib.rs` owns the animation clock and scene. Svelte sends source data when it changes, plus elapsed simulation time, line width and the view flag per frame. The HTML controls and Web Audio player remain in the browser.
 
-* **Graceful Fallback:** Automatically falls back to an **HTML5 Canvas 2D** pixel buffer if WebGL is unavailable (with a simplified grayscale approximation of the palettes).
+* **WebGL** — Rust owns buffers, uniforms and draw calls in `renderer/src/gl.rs`. The GLSL in `renderer/src/shaders/` ships inside WASM. The 2D fragment shader and 3D vertex shader share the wave equation. `surface.rs` builds the mesh and camera transforms.
+
+* **Canvas fallback** — Without WebGL, Rust renders a lower-resolution 2D pixel buffer using simplified palettes. The 3D toggle requires WebGL.
 
 * **Beat detection** — A Web Audio analyser tracks sudden increases in spectral energy during playback, with extra weight on bass. Recent beat intervals set the wave speed in both renderers. The estimate works best with a steady pulse.
 
@@ -127,7 +141,7 @@ In **Nodal Map** mode, sand accumulation is approximated with a Gaussian curve c
 
 ### Browser Compatibility
 
-Works on any modern desktop or mobile browser supporting WebGL (or Canvas 2D fallback):
+The app requires WebAssembly and either WebGL or Canvas 2D. Modern browsers include the following.
 
 * Chrome / Chromium / Brave / Edge
 

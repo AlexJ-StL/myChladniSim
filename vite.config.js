@@ -1,10 +1,12 @@
 import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { viteSingleFile } from 'vite-plugin-singlefile';
+import { rustRenderer } from './vite.rust.js';
 import tailwindcss from 'tailwindcss';
 
 export default defineConfig({
   plugins: [
+    rustRenderer(),
     svelte(),
     viteSingleFile(),
     {
@@ -19,7 +21,10 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 8080,
     strictPort: true,
-    watch: { usePolling: process.env.VITE_USE_POLLING === 'true' }
+    watch: {
+      usePolling: process.env.VITE_USE_POLLING === 'true',
+      ignored: ['**/target/**', '**/wasm/**']
+    }
   },
   css: {
     postcss: {

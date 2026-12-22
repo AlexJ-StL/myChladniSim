@@ -1,5 +1,6 @@
 <script>
   import { onMount } from 'svelte';
+  import { devicePixelRatio } from 'svelte/reactivity/window';
   import Hud from './Hud.svelte';
   import Pins from './Pins.svelte';
   import LocalTrack from './LocalTrack.svelte';
@@ -8,9 +9,12 @@
   import SourceControls from './SourceControls.svelte';
   import { sim, addSource, showToast } from './simulation.svelte.js';
   import { loadedFromHash } from './sharing.js';
-  import { createRenderer } from './renderer.js';
+  import { Renderer } from './renderer.js';
 
   let glCanvas, fallbackCanvas, tempo;
+  let renderer = $state.raw();
+  let width = $state(0);
+  let height = $state(0);
   let player = $state();
   let sidebarOpen = $state(true);
   let useWebGL = $state(true);
@@ -18,11 +22,14 @@
   const synced = $derived(player?.isSynced() ?? false);
   const playing = $derived(synced ? player.isPlaying() : sim.playing);
 
-  // Keep reactive proxies out of the fallback renderer's inner pixel loop.
-  const config = $derived({
-    sources: $state.snapshot(sim.sources),
-    mode: sim.mode,
-    palette: sim.palette
+  $effect(() => {
+    renderer?.resize(width, height, devicePixelRatio.current);
+  });
+
+  $effect(() => {
+    if (!renderer) return;
+    const sources = sim.sources.flatMap(s => [s.x, s.y, s.freq, s.amp, s.phase]);
+    renderer.configure(new Float32Array(sources), sim.mode, sim.palette);
   });
 
   function togglePlay() {
@@ -37,16 +44,35 @@
   }
 
   function placeSource(event) {
+    if (sim.surface) return renderer.resetCamera();
     const rect = event.currentTarget.getBoundingClientRect();
     addSource((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height);
   }
 
-  onMount(() => {
-    const renderer = createRenderer(glCanvas, fallbackCanvas);
-    useWebGL = renderer.useWebGL;
-    if (loadedFromHash) showToast('Shared pattern loaded!');
+  function startOrbit(event) {
+    if (sim.surface && event.button === 0) event.currentTarget.setPointerCapture(event.pointerId);
+  }
 
-    let time = 0;
+  function orbit(event) {
+    if (sim.surface && event.currentTarget.hasPointerCapture(event.pointerId)) {
+      renderer.orbit(event.movementX, event.movementY);
+    }
+  }
+
+  function zoom(event) {
+    if (sim.surface) renderer.zoom(event.deltaY * (event.deltaMode === 1 ? 16 : 1));
+  }
+
+  onMount(() => {
+    renderer = new Renderer(glCanvas, fallbackCanvas);
+    useWebGL = renderer.useWebGL;
+    if (!useWebGL && sim.surface) {
+      sim.surface = false;
+      showToast('3D needs WebGL. Showing the 2D pattern.');
+    } else if (loadedFromHash) {
+      showToast('Shared pattern loaded!');
+    }
+
     let lastTime = performance.now();
     let fpsStart = lastTime;
     let frames = 0;
@@ -55,8 +81,8 @@
     function render(now) {
       const dt = Math.min((now - lastTime) / 1000, 0.1);
       lastTime = now;
-      time += synced ? player.advance() : tempo.advance(dt);
-      renderer.render(config, time, sim.sharpness);
+      const delta = synced ? player.advance() : tempo.advance(dt);
+      renderer.render(delta, sim.sharpness, sim.surface);
 
       frames++;
       if (now - fpsStart >= 500) {
@@ -70,17 +96,21 @@
     frameId = requestAnimationFrame(render);
     return () => {
       cancelAnimationFrame(frameId);
-      renderer.destroy();
+      renderer.free();
     };
   });
 </script>
 
 <svelte:window onkeydown={handleKey} />
 
-<main id="viewportContainer" class="relative flex-1 h-full w-full overflow-hidden bg-black no-select">
-  <canvas id="glCanvas" bind:this={glCanvas} ondblclick={placeSource} class={['w-full h-full cursor-crosshair', { hidden: !useWebGL }]}></canvas>
+<main id="viewportContainer" bind:clientWidth={width} bind:clientHeight={height} class="relative flex-1 h-full w-full overflow-hidden bg-black no-select">
+  <canvas
+    id="glCanvas" bind:this={glCanvas}
+    ondblclick={placeSource} onpointerdown={startOrbit} onpointermove={orbit} onwheel={zoom}
+    class={['w-full h-full', sim.surface ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair', { hidden: !useWebGL }]}
+  ></canvas>
   <canvas id="fallbackCanvas" bind:this={fallbackCanvas} ondblclick={placeSource} class={['w-full h-full cursor-crosshair', { hidden: useWebGL }]}></canvas>
-  <Pins />
+  {#if !sim.surface}<Pins />{/if}
   <Hud {useWebGL} {synced} {playing} {togglePlay} {sidebarOpen} openSidebar={() => sidebarOpen = true} />
 </main>
 

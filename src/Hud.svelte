@@ -55,17 +55,37 @@
     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
     <span class="hidden sm:inline">Add Point</span>
   </button>
-  <button id="quickPinsBtn" onclick={() => sim.showPins = !sim.showPins} title="Toggle Source Pins Visibility" aria-label="Toggle source pins visibility" class="flex items-center gap-1.5 px-3 h-9 rounded-lg bg-slate-700/50 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-600/50 transition active:scale-95">
-    <svg id="pinsEyeOpen" class={['w-3.5 h-3.5 text-sky-400', { hidden: !sim.showPins }]} fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
-    <svg id="pinsEyeClosed" class={['w-3.5 h-3.5 text-slate-400', { hidden: sim.showPins }]} fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21"/></svg>
-    <span class="hidden sm:inline">Pins</span>
-  </button>
+  {#if !sim.surface}
+    <button id="quickPinsBtn" onclick={() => sim.showPins = !sim.showPins} title="Toggle Source Pins Visibility" aria-label="Toggle source pins visibility" class="flex items-center gap-1.5 px-3 h-9 rounded-lg bg-slate-700/50 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-600/50 transition active:scale-95">
+      <svg id="pinsEyeOpen" class={['w-3.5 h-3.5 text-sky-400', { hidden: !sim.showPins }]} fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+      <svg id="pinsEyeClosed" class={['w-3.5 h-3.5 text-slate-400', { hidden: sim.showPins }]} fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21"/></svg>
+      <span class="hidden sm:inline">Pins</span>
+    </button>
+  {/if}
+  {#if useWebGL}
+    <button
+      id="surfaceToggle" title="Toggle 3D surface" aria-label="3D surface" aria-pressed={sim.surface}
+      onclick={() => sim.surface = !sim.surface}
+      class="flex items-center gap-1.5 px-3 h-9 rounded-lg text-xs font-medium border transition active:scale-95 {sim.surface
+        ? 'bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border-sky-500/50'
+        : 'bg-slate-700/50 hover:bg-slate-700 text-slate-200 border-slate-600/50'}"
+    >
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10" />
+      </svg>
+      3D
+    </button>
+  {/if}
 </div>
 
 <!-- Subtle Interaction Hint -->
 <div class="hidden lg:block absolute bottom-4 right-4 z-10 pointer-events-none">
   <div class="bg-surface-900/60 backdrop-blur-sm border border-slate-800/70 rounded-lg px-2.5 py-1 text-[11px] text-slate-400">
-    Drag pins to move · Double-click canvas to place source · Space to play/pause
+    {#if sim.surface}
+      Drag to orbit · Scroll to zoom · Double-click to reset
+    {:else}
+      Drag pins to move · Double-click canvas to place source · Space to play/pause
+    {/if}
   </div>
 </div>
 

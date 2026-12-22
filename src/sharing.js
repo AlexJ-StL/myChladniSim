@@ -29,6 +29,7 @@ function encodePatternToHash() {
       Number(src.phase.toFixed(2))
     ])
   };
+  if (sim.surface) payload.surface = true;
   if (sim.trackName && sim.trackName.trim()) {
     payload.tn = sim.trackName.trim().slice(0, 80);
   }
@@ -75,6 +76,7 @@ function decodePatternFromHash() {
     if (typeof data.spd === 'number' && Number.isFinite(data.spd)) sim.speed = Math.max(0, Math.min(4, data.spd));
     sim.trackName = typeof data.tn === 'string' ? data.tn.slice(0, 80) : '';
     sim.trackUrl = typeof data.tu === 'string' ? data.tu.slice(0, 250) : '';
+    sim.surface = data.surface === true;
     sim.selectedIndex = 0;
     return true;
   } catch (err) {

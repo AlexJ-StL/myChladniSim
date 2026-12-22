@@ -1,6 +1,6 @@
 services:
   web:
-    image: node:24-bookworm-slim
+    build: .
     init: true
     ports:
       - "127.0.0.1:8080:8080"
@@ -9,6 +9,10 @@ services:
       VITE_USE_POLLING: "true"
     volumes:
       - ./src:/app/src:ro
+      - ./renderer:/app/renderer:ro
+      - ./vite.rust.js:/app/vite.rust.js:ro
+      - cargo-registry:/usr/local/cargo/registry
+      - cargo-target:/app/target
       - ./index.html:/app/index.html:ro
       - ./vite.config.js:/app/vite.config.js:ro
       - ./package.json:/app/package.json:ro
@@ -23,3 +27,5 @@ services:
 
 volumes:
   npm-cache:
+  cargo-registry:
+  cargo-target:

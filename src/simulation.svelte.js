@@ -20,6 +20,7 @@ export const sim = $state({
   bpmSync: true,
   bpm: 128,
   subdivision: 1.0,
+  surface: false,
   mode: 1,         // 0 = Wave Field, 1 = Nodal Map (Chladni Sand), 2 = Interference Energy
   palette: 0,      // 0..7
   sharpness: 0.14, // Controls width of Chladni nodal sand lines
