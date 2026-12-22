@@ -2,59 +2,34 @@
 
 An interactive, GPU-accelerated browser app for exploring **Chladni patterns**, **2D wave interference**, and **acoustic superposition** in real time.
 
-> **Run it right in your browser — either download the single HTML file *OR* open it directly from the GitHub Pages site (https://alexj-stl.github.io/myChladniSim/)**
->	*No installation, no servers, no build steps*
-
----
-
 ## Quick Start
 
-### Instant visit (nothing to download)
-
-* Simply navigate to **https://alexj-stl.github.io/myChladniSim/** and have fun!
-
-### Prefer a local copy?
-
-*The Download Method*
-
-Whether you're on **Windows**, **Mac**, or **Linux**, you just need to download one file (`index.html`) and open it in a modern browser (Chrome, Firefox, Safari, Edge, or Brave).
-
-#### Option A: The Easy Way (No Tech Skills Required)
-
-1. On this GitHub page (`https://github.com/AlexJ-StL/myChladniSim`), click on **`index.html`**.
-
-2. Click the **Download raw file** button (the small down-arrow icon on the right side of the file view).
-
-3. Find `index.html` in your **Downloads** folder and open it:
-
-   * **Windows:** Double-click the file. If it asks which app to use, choose **Microsoft Edge**, **Chrome**, or **Firefox**.
-
-   * **Mac:** Double-click the file (opens in Safari/Chrome), or right-click → **Open With** → pick your browser.
-
-   * **Linux:** Double-click the file, or open your browser and drag `index.html` directly into an empty tab.
-
-#### Option B: The Less Easy, But Still Pretty Easy Way (Clone & Open in Terminal)
-
-```bash
-git clone https://github.com/AlexJ-StL/myChladniSim.git
-cd myChladniSim
-
-# Open directly from the terminal
-open index.html        # macOS
-xdg-open index.html    # Linux
-start index.html       # Windows (Command Prompt)
-```
-
----
+Open [Chladni Lab on GitHub Pages](https://alexj-stl.github.io/myChladniSim/) or build a standalone copy below.
 
 ## Local Development
 
-Run `make dev` from the repo root and open [http://127.0.0.1:8080/](http://127.0.0.1:8080/).
-Refresh after editing `index.html`. Press Ctrl+C in the same terminal to stop and remove the container.
+With Docker Compose running, start the Vite server from the repo root.
 
-For detached mode, run `docker compose up -d`. Stop it with `docker compose down`.
+```sh
+make dev
+```
 
-Alternatively, run `python3 -m http.server 8000 --bind 127.0.0.1` and open [http://127.0.0.1:8000/](http://127.0.0.1:8000/).
+Open [http://127.0.0.1:8080/](http://127.0.0.1:8080/). Save a Svelte component or CSS file in `src/` to see updates in the browser. Editing a component can reset its local state, including playback if you edit the player.
+
+Press Ctrl+C in the same terminal to stop and remove the container. For detached mode, use `docker compose up -d` and `docker compose down`.
+
+To run directly on Node.js 24, use `npm ci` and `npm run dev` on the same port.
+
+## Standalone HTML
+
+With Node.js 24 installed, run these commands in the repo root.
+
+```sh
+npm ci
+npm run build
+```
+
+Open `dist/index.html` directly in a browser for offline use. This single file includes the app, styles and shaders. For static hosting, publish `dist/`. The root `index.html` is Vite's source entry point.
 
 ## What It Does
 
@@ -138,7 +113,7 @@ In **Nodal Map** mode, sand accumulation is approximated with a Gaussian curve c
 
 ## Technical Overview (For Developers)
 
-* **Single-File Architecture:** Pure HTML/CSS/JS in one file — no backend, bundler, or runtime dependencies (Tailwind utilities are pre-compiled and inlined).
+* **App** — Svelte 5 components share simulation settings in `src/simulation.svelte.js`. Vite bundles the app into one offline HTML file. Audio processing and storage stay in the browser.
 
 * **GPU Rendering:** Uses a custom **WebGL GLSL fragment shader** to evaluate up to 16 wave sources per pixel in parallel at 60 FPS with zero per-frame garbage collection (reusable `Float32Array` uniform buffers).
 
@@ -148,7 +123,7 @@ In **Nodal Map** mode, sand accumulation is approximated with a Gaussian curve c
 
 * **State Serialization:** Share links serialize the active configuration to URL-safe Base64 inside the URL hash (`#p=...`).
 
-* **Styling:** Tailwind CSS utility classes, pre-compiled ahead of time and inlined into this single file — no CDN and no web fonts, so it works fully offline (the UI uses `Inter`/`JetBrains Mono` if installed, otherwise system font fallbacks). If you add new utility classes, regenerate that `<style>` block with the Tailwind v3 CLI (`npx tailwindcss@3 -i input.css -o utilities.css --minify`, where `input.css` contains the `@tailwind` directives and the config sets `darkMode: 'class'`, the `surface` palette, and the Inter/JetBrains Mono font stacks) and replace the generated block in `index.html`.
+* **Styling** — Vite compiles Tailwind CSS v3 from the classes in `src/`. Custom styles live in `src/app.css` and the theme is in `vite.config.js`. The UI uses locally installed Inter and JetBrains Mono when available.
 
 ### Browser Compatibility
 

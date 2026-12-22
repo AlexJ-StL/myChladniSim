@@ -1,11 +1,25 @@
 services:
   web:
-    image: busybox:1.37
+    image: node:24-bookworm-slim
     init: true
     ports:
       - "127.0.0.1:8080:8080"
-    working_dir: /www
-    # Mount the directory so editor saves that replace the file stay visible.
+    working_dir: /app
+    environment:
+      VITE_USE_POLLING: "true"
     volumes:
-      - .:/src:ro
-    command: ["sh", "-c", "ln -sf /src/index.html . && exec httpd -f -p 8080"]
+      - ./src:/app/src:ro
+      - ./index.html:/app/index.html:ro
+      - ./vite.config.js:/app/vite.config.js:ro
+      - ./package.json:/app/package.json:ro
+      - ./package-lock.json:/app/package-lock.json:ro
+      - npm-cache:/root/.npm
+    command:
+      - sh
+      - -ec
+      - |
+        npm ci --prefer-offline --no-audit --no-fund
+        exec npm run dev -- --host 0.0.0.0
+
+volumes:
+  npm-cache:
