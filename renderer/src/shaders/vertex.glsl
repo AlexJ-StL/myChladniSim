@@ -9,7 +9,7 @@ void main() {
 
   vec2 slope;
   v_height = wave(a_position, 1.0, slope);
-  // Map the UV square to a 2 x 2 plate with a quarter-unit peak height.
+  // The source square spans two world units at the center of the larger mesh.
   vec2 xz = a_position * 2.0 - 1.0;
   v_normal = normalize(vec3(-0.125 * slope.x, 1.0, -0.125 * slope.y));
   gl_Position = u_viewProjection * vec4(xz.x, 0.25 * v_height, xz.y, 1.0);
