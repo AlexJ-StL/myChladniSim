@@ -87,6 +87,7 @@ A traditional Chladni plate uses sand and a single vibrating frequency to reveal
 1. Under **Local Track**, click **Choose audio** and select a file your browser can play.
 2. Press **Play**. With **Beat sync** checked, the blue light flashes on detected beats and each beat speeds up the waves briefly. The BPM estimate appears after several regular beats.
 3. Use the player to seek, pause or adjust volume. The multiplier changes wave speed without changing playback speed. Uncheck **Beat sync** to use manual tempo or free speed while listening.
+4. In **Nodal Map**, check **Highs control width** under **Sand Line Width** to thicken the lines as the treble shifts higher (3–16 kHz). The slider sets the baseline. Pausing or unchecking restores that width. This works with **Beat sync** on or off.
 
 **Replace** swaps the track. **Remove** clears the saved copy. The browser remembers one track in IndexedDB and restores it paused on reload. If storage is blocked or full, you can still play the file in the current tab. Different site addresses and ports have separate storage.
 

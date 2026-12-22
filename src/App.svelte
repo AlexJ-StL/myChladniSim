@@ -103,8 +103,9 @@
     function render(now) {
       const dt = Math.min((now - lastTime) / 1000, 0.1);
       lastTime = now;
-      const delta = synced ? player.advance() : tempo.advance(dt);
-      renderer.render(delta, sim.sharpness, sim.surface, playing ? dt : 0);
+      const trackDelta = player.advance(dt);
+      const delta = synced ? trackDelta : tempo.advance(dt);
+      renderer.render(delta, sim.liveWidth ?? sim.sharpness, sim.surface, playing ? dt : 0);
 
       frames++;
       if (now - fpsStart >= 500) {

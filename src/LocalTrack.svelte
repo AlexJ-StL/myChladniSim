@@ -124,8 +124,10 @@
     }
   }
 
-  // --- Beat tracking: analyse the playing stream without decoding an entire file into RAM. ---
+  // --- Beat and treble analysis share one spectrum per frame. ---
   let audioContext, analyser, spectrum, previous;
+  let binHz, trebleAmount = 0;
+  const trebleLowHz = 3000, trebleHighHz = 16000;
   const impulseFraction = 0.42;
   let sampleTime = 0, lastBeat = -Infinity, period = 0, kick = 0;
   let fluxMean = 0, fluxVariance = 0;
@@ -139,19 +141,21 @@
         analyser = audioContext.createAnalyser();
         analyser.fftSize = 2048;
         analyser.smoothingTimeConstant = 0;
-        const bins = Math.ceil(5000 * analyser.fftSize / audioContext.sampleRate);
-        spectrum = new Float32Array(bins);
-        previous = new Float32Array(bins);
+        binHz = audioContext.sampleRate / analyser.fftSize;
+        spectrum = new Float32Array(Math.min(analyser.frequencyBinCount, Math.ceil(trebleHighHz / binHz)));
+        // Preserve the original 0–5 kHz range for beat detection.
+        previous = new Float32Array(Math.min(spectrum.length, Math.ceil(5000 / binHz)));
         audioContext.createMediaElementSource(audio).connect(analyser).connect(audioContext.destination);
       }
       if (audioContext.state !== 'running') await audioContext.resume();
     } catch (error) {
-      sync = false;
-      notice = 'Beat detection is unavailable in this browser.';
+      sync = sim.trebleWidth = false;
+      notice = 'Audio analysis is unavailable in this browser.';
     }
   }
 
   function resetBeats() {
+    trebleAmount = 0;
     sampleTime = audio.currentTime;
     lastBeat = -Infinity;
     period = 0;
@@ -186,8 +190,43 @@
     }
   }
 
-  export function advance() {
-    if (audio.paused) return 0;
+  function trebleResponse(dt) {
+    // The power-weighted center of the highs sets the width. Fade out quiet noise.
+    let power = 0, weightedHz = 0;
+    for (let i = Math.ceil(trebleLowHz / binHz); i < spectrum.length; i++) {
+      if (spectrum[i] < -80) continue;
+      const energy = 10 ** (spectrum[i] / 10);
+      power += energy;
+      weightedHz += i * binHz * energy;
+    }
+    const level = Math.max(0, Math.min(1, (10 * Math.log10(power) + 60) / 36));
+    const target = power ? level * (weightedHz / power) / trebleHighHz : 0;
+    // Follow sharp attacks quickly and let the lines settle more gradually.
+    const tau = target > trebleAmount ? 0.035 : 0.16;
+    trebleAmount += (target - trebleAmount) * (1 - Math.exp(-dt / tau));
+    return trebleAmount;
+  }
+
+  $effect(() => {
+    if (sim.trebleWidth && !paused) startAnalysis();
+  });
+
+  export function advance(frameDt) {
+    const synced = isSynced();
+    const useHighs = sim.mode === 1 && sim.trebleWidth;
+    const hasSpectrum = (synced || useHighs) && !audio.paused && !audio.seeking &&
+      !audio.error && audioContext?.state === 'running';
+    if (hasSpectrum) analyser.getFloatFrequencyData(spectrum);
+
+    // Only modulate the rendered width. The slider and share links keep the baseline.
+    if (useHighs && hasSpectrum) {
+      sim.liveWidth = sim.sharpness + (0.45 - sim.sharpness) * trebleResponse(frameDt);
+    } else {
+      trebleAmount = 0;
+      sim.liveWidth = null;
+    }
+
+    if (!synced || audio.paused) return 0;
     const time = audio.currentTime;
     const dt = time - sampleTime;
     sampleTime = time;
@@ -197,13 +236,12 @@
       return 0;
     }
 
-    if (analyser && audioContext.state === 'running') {
+    if (hasSpectrum) {
       // Positive spectral flux emphasizes attacks over sustained loudness.
       // Give bass transients more weight while retaining broadband percussion.
-      analyser.getFloatFrequencyData(spectrum);
-      const bassBins = 180 * analyser.fftSize / audioContext.sampleRate;
+      const bassBins = 180 / binHz;
       let flux = 0;
-      for (let i = 1; i < spectrum.length; i++) {
+      for (let i = 1; i < previous.length; i++) {
         const magnitude = spectrum[i] < -80 ? 0 : Math.pow(10, spectrum[i] / 40);
         flux += Math.max(0, magnitude - previous[i]) * (i < bassBins ? 1 : 0.08);
         previous[i] = magnitude;

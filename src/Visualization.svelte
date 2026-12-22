@@ -57,6 +57,16 @@
       <span id="sharpnessVal" class="text-[11px] font-mono text-sky-400">{sim.sharpness.toFixed(2)}</span>
     </div>
     <input id="sharpnessSlider" type="range" min="0.03" max="0.45" step="0.01" bind:value={sim.sharpness} class="w-full" />
+    <div class="flex items-center justify-between gap-2">
+      <label class="flex items-center gap-1.5 text-xs text-slate-200 cursor-pointer">
+        <input id="trebleWidth" bind:checked={sim.trebleWidth} type="checkbox" /> Highs control width
+      </label>
+      <span id="trebleWidthValue" class="text-[11px] font-mono text-sky-300">
+        {#if sim.trebleWidth}
+          {sim.liveWidth == null ? 'Play a track' : `Live ${sim.liveWidth.toFixed(2)}`}
+        {/if}
+      </span>
+    </div>
   </div>
 
   <!-- Color Palette Selector -->

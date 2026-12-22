@@ -26,6 +26,8 @@ export const sim = $state({
   mode: 1,         // 0 = Wave Field, 1 = Nodal Map (Chladni Sand), 2 = Interference Energy
   palette: 0,      // 0..7
   sharpness: 0.14, // Controls width of Chladni nodal sand lines
+  trebleWidth: false,
+  liveWidth: null,
   showPins: true,
   toast: '',
   trackName: '',

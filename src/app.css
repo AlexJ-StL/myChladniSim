@@ -93,7 +93,7 @@ input[type="range"]::-moz-range-thumb {
   color-scheme: dark;
 }
 #localTrackName { min-width: 0; }
-#trackSync { accent-color: #38bdf8; }
+#trackSync, #trebleWidth { accent-color: #38bdf8; }
 #trackNotice { color: #fcd34d; }
 #trackNotice:empty { display: none; }
 
