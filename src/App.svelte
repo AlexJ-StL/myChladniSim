@@ -4,6 +4,8 @@
   import Hud from './Hud.svelte';
   import Pins from './Pins.svelte';
   import LocalTrack from './LocalTrack.svelte';
+  import Effects from './Effects.svelte';
+  import { packEffects } from './effects.js';
   import Visualization from './Visualization.svelte';
   import TimeControls from './TimeControls.svelte';
   import SourceControls from './SourceControls.svelte';
@@ -17,13 +19,26 @@
   let height = $state(0);
   let player = $state();
   let sidebarOpen = $state(true);
+  let effectsOpen = $state(sim.effects.length > 0);
   let useWebGL = $state(true);
   let fps = $state(0);
+  let scale = $state(1);
+  let previousEffects = [];
   const synced = $derived(player?.isSynced() ?? false);
   const playing = $derived(synced ? player.isPlaying() : sim.playing);
 
   $effect(() => {
-    renderer?.resize(width, height, devicePixelRatio.current);
+    if (renderer) scale = renderer.resize(width, height, devicePixelRatio.current);
+  });
+
+  $effect(() => {
+    if (!renderer) return;
+    const active = sim.bypassEffects ? [] : sim.effects.filter(effect => effect.enabled && effect.mix > 0);
+    // A slider edit keeps the trail. Reordering even two identical effects resets it.
+    const reset = active.length !== previousEffects.length ||
+      active.some((effect, i) => effect !== previousEffects[i]);
+    renderer.setEffects(packEffects(active, scale), reset);
+    previousEffects = active;
   });
 
   $effect(() => {
@@ -31,6 +46,13 @@
     const sources = sim.sources.flatMap(s => [s.x, s.y, s.freq, s.amp, s.phase]);
     renderer.configure(new Float32Array(sources), sim.mode, sim.palette);
   });
+
+  function switchTab(event) {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    effectsOpen = event.key === 'End' || (event.key !== 'Home' && !effectsOpen);
+    event.currentTarget.querySelector(effectsOpen ? '#effectsTab' : '#wavesTab').focus();
+  }
 
   function togglePlay() {
     if (synced) player.togglePlay();
@@ -82,7 +104,7 @@
       const dt = Math.min((now - lastTime) / 1000, 0.1);
       lastTime = now;
       const delta = synced ? player.advance() : tempo.advance(dt);
-      renderer.render(delta, sim.sharpness, sim.surface);
+      renderer.render(delta, sim.sharpness, sim.surface, playing ? dt : 0);
 
       frames++;
       if (now - fpsStart >= 500) {
@@ -115,28 +137,45 @@
 </main>
 
 <aside id="sidebar" class={['relative z-40 h-full w-80 sm:w-[340px] flex-shrink-0 bg-surface-800 border-l border-slate-700/60 flex flex-col shadow-2xl transition-all duration-300 ease-in-out', { hidden: !sidebarOpen }]}>
-  <!-- Sidebar Header -->
-  <div class="flex items-center justify-between px-4 py-3.5 border-b border-slate-700/60 bg-surface-800/95">
-    <div class="flex items-center gap-2">
-      <div class="w-7 h-7 rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-sky-500/20">
-        <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7" stroke-dasharray="3 3"/><circle cx="12" cy="12" r="10" stroke-opacity="0.4"/></svg>
-      </div>
-      <div>
-        <h2 class="text-sm font-semibold text-slate-100 leading-tight">Wave Controls</h2>
-        <p class="text-[10px] text-slate-400">Real-time 2D superposition</p>
-      </div>
+  <div class="flex items-center gap-2 pl-3 pr-2 border-b border-slate-700/60">
+    <div role="tablist" tabindex="-1" aria-label="Control panel" onkeydown={switchTab} class="flex flex-1 gap-2">
+      <button id="wavesTab" role="tab" aria-selected={!effectsOpen} aria-controls="wavesPanel"
+        tabindex={effectsOpen ? -1 : 0} onclick={() => effectsOpen = false}
+        class="flex flex-1 items-center justify-center gap-1.5 py-4 text-xs font-semibold text-slate-400 hover:text-slate-100 border-b-2 border-transparent aria-selected:border-sky-400 aria-selected:text-sky-300">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" d="M2 12h3l3-9 5 18 3-13 3 4h3"/>
+        </svg>
+        Wave Controls
+      </button>
+      <button id="effectsTab" role="tab" aria-selected={effectsOpen} aria-controls="effectsPanel"
+        tabindex={effectsOpen ? 0 : -1} onclick={() => effectsOpen = true}
+        class="flex flex-1 items-center justify-center gap-1.5 py-4 text-xs font-semibold text-slate-400 hover:text-slate-100 border-b-2 border-transparent aria-selected:border-sky-400 aria-selected:text-sky-300">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m12 3 10 5-10 5L2 8Z M2 12l10 5 10-5 M2 16l10 5 10-5"/>
+        </svg>
+        Effects
+        {#if sim.effects.length}
+          <span class="rounded bg-slate-700/60 px-1.5 text-[10px] font-mono">{sim.effects.length}</span>
+        {/if}
+      </button>
     </div>
     <button id="closeSidebarBtn" onclick={() => sidebarOpen = false} title="Collapse Panel" aria-label="Collapse controls panel" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-700/60 transition">
       <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
     </button>
   </div>
 
-  <!-- Scrollable Controls Body -->
-  <div class="flex-1 overflow-y-auto px-4 py-4 space-y-5">
+  <!-- Keep playback and the animation clock mounted while editing effects. -->
+  <div id="wavesPanel" role="tabpanel" aria-labelledby="wavesTab"
+    class={['flex-1 overflow-y-auto px-4 py-4 space-y-5', { hidden: effectsOpen }]}>
     <LocalTrack bind:this={player} />
     <Visualization />
     <TimeControls bind:this={tempo} {synced} {togglePlay} />
     <SourceControls />
+  </div>
+
+  <div id="effectsPanel" role="tabpanel" aria-labelledby="effectsTab"
+    class={['flex-1 min-h-0 flex flex-col overflow-y-auto', { hidden: !effectsOpen }]}>
+    <Effects />
   </div>
 
   <!-- Footer Info -->

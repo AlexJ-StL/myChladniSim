@@ -1,4 +1,6 @@
-use crate::{MAX_SOURCES, Scene, surface};
+mod effects;
+
+use crate::{MAX_SOURCES, Scene, effects::Effect, surface};
 use js_sys::{Float32Array, Uint16Array};
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
@@ -15,6 +17,7 @@ pub(crate) struct WebGl {
     program: WebGlProgram,
     quad: WebGlBuffer,
     mesh: Option<Mesh>,
+    processor: Option<Box<effects::Processor>>,
     time: Option<WebGlUniformLocation>,
     sharpness: Option<WebGlUniformLocation>,
     surface: Option<WebGlUniformLocation>,
@@ -44,29 +47,22 @@ fn attach(gl: &Gl, program: &WebGlProgram, kind: u32, src: &str) -> Result<(), J
     result
 }
 
-fn link(gl: &Gl, program: &WebGlProgram) -> Result<(), JsValue> {
-    let shared = format!("#define MAX_SOURCES {MAX_SOURCES}\n{WAVES}");
-    attach(
-        gl,
-        program,
-        Gl::VERTEX_SHADER,
-        &format!("#define SURFACE_VERTEX\n{shared}{VERTEX}"),
-    )?;
-    attach(
-        gl,
-        program,
-        Gl::FRAGMENT_SHADER,
-        &format!("{shared}{FRAGMENT}"),
-    )?;
-    gl.bind_attrib_location(program, 0, "a_position");
-    gl.link_program(program);
+fn link(gl: &Gl, vertex: &str, fragment: &str) -> Result<WebGlProgram, JsValue> {
+    let program = gl.create_program().ok_or("Cannot create program")?;
+    attach(gl, &program, Gl::VERTEX_SHADER, vertex)
+        .and_then(|()| attach(gl, &program, Gl::FRAGMENT_SHADER, fragment))
+        .inspect_err(|_| gl.delete_program(Some(&program)))?;
+    gl.bind_attrib_location(&program, 0, "a_position");
+    gl.link_program(&program);
     if !gl
-        .get_program_parameter(program, Gl::LINK_STATUS)
+        .get_program_parameter(&program, Gl::LINK_STATUS)
         .is_truthy()
     {
-        return Err(gl.get_program_info_log(program).unwrap_or_default().into());
+        let log = gl.get_program_info_log(&program).unwrap_or_default();
+        gl.delete_program(Some(&program));
+        return Err(log.into());
     }
-    Ok(())
+    Ok(program)
 }
 
 fn upload(gl: &Gl, target: u32, data: &js_sys::Object) -> Result<WebGlBuffer, JsValue> {
@@ -84,10 +80,14 @@ impl WebGl {
             .get_context_with_context_options("webgl", &options)?
             .ok_or("WebGL unavailable")?
             .dyn_into()?;
-        let program = gl.create_program().ok_or("Cannot create program")?;
+        let shared = format!("#define MAX_SOURCES {MAX_SOURCES}\n{WAVES}");
+        let program = link(
+            &gl,
+            &format!("#define SURFACE_VERTEX\n{shared}{VERTEX}"),
+            &format!("{shared}{FRAGMENT}"),
+        )?;
         let corners = [-1., -1., 1., -1., -1., 1., 1., 1.];
-        let quad = link(&gl, &program)
-            .and_then(|()| upload(&gl, Gl::ARRAY_BUFFER, &Float32Array::from(&corners[..])))
+        let quad = upload(&gl, Gl::ARRAY_BUFFER, &Float32Array::from(&corners[..]))
             .inspect_err(|_| gl.delete_program(Some(&program)))?;
         gl.use_program(Some(&program));
         gl.enable_vertex_attrib_array(0);
@@ -101,6 +101,7 @@ impl WebGl {
             program,
             quad,
             mesh: None,
+            processor: None,
         })
     }
 
@@ -130,13 +131,38 @@ impl WebGl {
         gl.uniform3fv_with_f32_array(location("u_params[0]").as_ref(), &params);
     }
 
+    pub(crate) fn reset_effects(&mut self) {
+        if let Some(processor) = &mut self.processor {
+            processor.reset();
+        }
+    }
+
+    fn bind_quad(&self) {
+        let gl = &self.gl;
+        gl.disable(Gl::DEPTH_TEST);
+        gl.bind_buffer(Gl::ARRAY_BUFFER, Some(&self.quad));
+        gl.vertex_attrib_pointer_with_i32(0, 2, Gl::FLOAT, false, 0, 0);
+    }
+
     pub(crate) fn render(
         &mut self,
         time: f32,
         line_width: f32,
         camera: Option<&surface::Camera>,
+        effects: &[Effect],
+        dt: f32,
     ) -> Result<(), JsValue> {
         let gl = &self.gl;
+        if !effects.is_empty() {
+            if self.processor.is_none() {
+                self.processor = Some(Box::new(effects::Processor::new(gl)?));
+            }
+            self.processor
+                .as_mut()
+                .unwrap()
+                .begin(effects, camera.is_some())?;
+            gl.use_program(Some(&self.program));
+        }
         gl.uniform1f(self.time.as_ref(), time);
         gl.uniform1f(self.sharpness.as_ref(), line_width);
         gl.uniform1i(self.surface.as_ref(), camera.is_some() as i32);
@@ -171,10 +197,18 @@ impl WebGl {
             gl.vertex_attrib_pointer_with_i32(0, 2, Gl::FLOAT, false, 0, 0);
             gl.draw_elements_with_i32(Gl::TRIANGLES, mesh.count, Gl::UNSIGNED_SHORT, 0);
         } else {
-            gl.disable(Gl::DEPTH_TEST);
-            gl.bind_buffer(Gl::ARRAY_BUFFER, Some(&self.quad));
-            gl.vertex_attrib_pointer_with_i32(0, 2, Gl::FLOAT, false, 0, 0);
+            self.bind_quad();
             gl.draw_arrays(Gl::TRIANGLE_STRIP, 0, 4);
+        }
+        if !effects.is_empty() {
+            if camera.is_some() {
+                self.bind_quad();
+            }
+            self.processor
+                .as_mut()
+                .unwrap()
+                .apply(effects, camera.is_some(), dt);
+            gl.use_program(Some(&self.program));
         }
         Ok(())
     }

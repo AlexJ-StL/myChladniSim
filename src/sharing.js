@@ -1,4 +1,5 @@
 import { sim, MAX_SOURCES, showToast } from './simulation.svelte.js';
+import { restoreEffects } from './effects.js';
 
 // Safely validate external music links (only http/https allowed)
 export function getSafeUrl(raw) {
@@ -30,6 +31,8 @@ function encodePatternToHash() {
     ])
   };
   if (sim.surface) payload.surface = true;
+  if (sim.effects.length) payload.fx = sim.effects;
+  if (sim.bypassEffects) payload.bypassEffects = true;
   if (sim.trackName && sim.trackName.trim()) {
     payload.tn = sim.trackName.trim().slice(0, 80);
   }
@@ -77,6 +80,8 @@ function decodePatternFromHash() {
     sim.trackName = typeof data.tn === 'string' ? data.tn.slice(0, 80) : '';
     sim.trackUrl = typeof data.tu === 'string' ? data.tu.slice(0, 250) : '';
     sim.surface = data.surface === true;
+    sim.effects = restoreEffects(data.fx);
+    sim.bypassEffects = sim.effects.length > 0 && data.bypassEffects === true;
     sim.selectedIndex = 0;
     return true;
   } catch (err) {

@@ -1,4 +1,6 @@
-use crate::Scene;
+mod effects;
+
+use crate::{Scene, effects::Effect};
 use wasm_bindgen::{Clamped, JsCast, JsValue};
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement, ImageData};
 
@@ -6,6 +8,7 @@ pub(crate) struct Canvas {
     canvas: HtmlCanvasElement,
     context: CanvasRenderingContext2d,
     pixels: Vec<u8>,
+    effects: effects::Chain,
 }
 
 impl Canvas {
@@ -18,7 +21,12 @@ impl Canvas {
             canvas: canvas.clone(),
             context,
             pixels: Vec::new(),
+            effects: effects::Chain::default(),
         })
+    }
+
+    pub(crate) fn reset_effects(&mut self) {
+        self.effects = effects::Chain::default();
     }
 
     pub(crate) fn render(
@@ -26,6 +34,8 @@ impl Canvas {
         scene: &Scene,
         time: f32,
         line_width: f32,
+        effects: &[Effect],
+        dt: f32,
     ) -> Result<(), JsValue> {
         let width = self.canvas.width();
         let height = self.canvas.height();
@@ -35,6 +45,8 @@ impl Canvas {
 
         self.pixels.resize(width as usize * height as usize * 4, 0);
         draw_pixels(&mut self.pixels, width, height, scene, time, line_width);
+        self.effects
+            .apply(&mut self.pixels, width, height, effects, dt);
         let image =
             ImageData::new_with_u8_clamped_array_and_sh(Clamped(&self.pixels), width, height)?;
         self.context.put_image_data(&image, 0.0, 0.0)

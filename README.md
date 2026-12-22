@@ -61,6 +61,13 @@ A traditional Chladni plate uses sand and a single vibrating frequency to reveal
 
 * **8 Color Palettes:** Classic Chladni (Obsidian/Gold), Viridis, Plasma, Inferno, Magma, Electric Cyan, Neon Sunset, and Monochrome.
 
+* **Effects** — Open the **Effects** tab beside **Wave Controls** and click an effect to add it. Stack up to eight effects, including repeats. They run from top to bottom in both views. Use the arrows to reorder, uncheck a stage to bypass it, or adjust **Mix** to blend it with its input. Use **Bypass all** to compare with the original. **Share Pattern** saves the chain and its settings.
+
+  * **Luminance Echo** leaves trails behind bright areas. Set the brightness threshold, decay time and delay between afterimages. Zero delay samples every frame.
+  * **Pixelate** groups pixels into square blocks.
+  * **Color Halftone** draws red, green and blue dot grids with adjustable spacing and angle.
+  * **Kaleidoscope** mirrors a wedge around the center. Adjust the number of segments, rotation and zoom.
+
 * **Quick Presets:** Jump straight into *Dipole*, *Quad Triangle*, *4-Corner Sq*, or *Harmonic Beat*.
 
 * **Local Track** — Play audio from your device and let detected beats drive the waves. The file stays in your browser.

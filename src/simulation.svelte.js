@@ -14,6 +14,8 @@ export const sim = $state({
     { x: 0.35, y: 0.50, freq: 28.0, amp: 1.0, phase: 0.0 },
     { x: 0.65, y: 0.50, freq: 28.0, amp: 1.0, phase: 0.0 }
   ],
+  effects: [],
+  bypassEffects: false,
   selectedIndex: 0,
   playing: true,
   speed: 1.0,
