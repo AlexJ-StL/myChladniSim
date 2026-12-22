@@ -1,0 +1,104 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Custom subtle scrollbars for the control sidebar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #0d111a;
+}
+::-webkit-scrollbar-thumb {
+  background: #28334a;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3b4b6b;
+}
+
+/* Clean custom range sliders */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: #1e273a;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  margin-top: -5px;
+  background-color: #38bdf8;
+  height: 14px;
+  width: 14px;
+  border-radius: 50%;
+  border: 2px solid #0d111a;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.55);
+  transition: transform 0.12s ease, background-color 0.12s ease;
+}
+input[type="range"]::-webkit-slider-thumb:hover {
+  transform: scale(1.18);
+  background-color: #7dd3fc;
+}
+input[type="range"]::-moz-range-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: #1e273a;
+}
+input[type="range"]::-moz-range-thumb {
+  background-color: #38bdf8;
+  height: 14px;
+  width: 14px;
+  border-radius: 50%;
+  border: 2px solid #0d111a;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.55);
+}
+
+/* Prevent accidental text selection while dragging pins */
+.no-select {
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+/* Smooth pulse animation for active source handle */
+@keyframes activeRing {
+  0% { transform: scale(1); opacity: 0.75; }
+  100% { transform: scale(1.9); opacity: 0; }
+}
+.pin-active-ring {
+  animation: activeRing 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+}
+
+/* Visual beat LED flash */
+.beat-led {
+  transition: transform 0.08s ease-out, background-color 0.08s ease-out, box-shadow 0.08s ease-out;
+}
+.beat-led.flash {
+  background-color: #38bdf8;
+  box-shadow: 0 0 12px #38bdf8, 0 0 4px #e0f2fe;
+  transform: scale(1.35);
+}
+
+#localTrackAudio {
+  display: block;
+  width: 100%;
+  height: 40px;
+  color-scheme: dark;
+}
+#localTrackName { min-width: 0; }
+#trackSync, #trebleWidth { accent-color: #38bdf8; }
+#trackNotice { color: #fcd34d; }
+#trackNotice:empty { display: none; }
+
+/* Respect reduced-motion preferences for looping UI animations */
+@media (prefers-reduced-motion: reduce) {
+  .pin-active-ring { animation: none !important; }
+  .animate-ping { animation: none !important; }
+}

@@ -1,68 +1,55 @@
-# Chladni Lab — 2D Chladni & Wave Interference Simulator
+# Chladni Lab — 2D and 3D Wave Interference Simulator
 
 An interactive, GPU-accelerated browser app for exploring **Chladni patterns**, **2D wave interference**, and **acoustic superposition** in real time.
 
-> **Run it right in your browser — either download the single HTML file *OR* open it directly from the GitHub Pages site (https://alexj-stl.github.io/myChladniSim/)**
->	*No installation, no servers, no build steps*
-
----
-
 ## Quick Start
 
-### Instant visit (nothing to download)
-
-* Simply navigate to **https://alexj-stl.github.io/myChladniSim/** and have fun!
-
-### Prefer a local copy?
-
-*The Download Method*
-
-Whether you're on **Windows**, **Mac**, or **Linux**, you just need to download one file (`index.html`) and open it in a modern browser (Chrome, Firefox, Safari, Edge, or Brave).
-
-#### Option A: The Easy Way (No Tech Skills Required)
-
-1. On this GitHub page (`https://github.com/AlexJ-StL/myChladniSim`), click on **`index.html`**.
-
-2. Click the **Download raw file** button (the small down-arrow icon on the right side of the file view).
-
-3. Find `index.html` in your **Downloads** folder and open it:
-
-   * **Windows:** Double-click the file. If it asks which app to use, choose **Microsoft Edge**, **Chrome**, or **Firefox**.
-
-   * **Mac:** Double-click the file (opens in Safari/Chrome), or right-click → **Open With** → pick your browser.
-
-   * **Linux:** Double-click the file, or open your browser and drag `index.html` directly into an empty tab.
-
-#### Option B: The Less Easy, But Still Pretty Easy Way (Clone & Open in Terminal)
-
-```bash
-git clone https://github.com/AlexJ-StL/myChladniSim.git
-cd myChladniSim
-
-# Open directly from the terminal
-open index.html        # macOS
-xdg-open index.html    # Linux
-start index.html       # Windows (Command Prompt)
-```
-
----
+Open [Chladni Lab on GitHub Pages](https://alexj-stl.github.io/myChladniSim/) or build a standalone copy below.
 
 ## Local Development
 
-Run `make dev` from the repo root and open [http://127.0.0.1:8080/](http://127.0.0.1:8080/).
-Refresh after editing `index.html`. Press Ctrl+C in the same terminal to stop and remove the container.
+With Docker Compose running, start the Vite server from the repo root.
 
-For detached mode, run `docker compose up -d`. Stop it with `docker compose down`.
+```sh
+make dev
+```
 
-Alternatively, run `python3 -m http.server 8000 --bind 127.0.0.1` and open [http://127.0.0.1:8000/](http://127.0.0.1:8000/).
+Open [http://127.0.0.1:8080/](http://127.0.0.1:8080/) when Vite is ready. The first run builds a Rust and Node image. Docker keeps the Cargo build cache across restarts.
+
+- Svelte and CSS edits hot reload. Editing the player itself can reset playback.
+- Rust and GLSL edits in `renderer/src/` trigger a WASM rebuild and a page refresh. If compilation fails, fix the error and save again. The previous module stays loaded.
+- Press Ctrl+C to stop and remove the container. For detached mode, use `docker compose up -d --build` and `docker compose down`.
+
+### Build cleanup
+
+Run `make clean-preview` to preview stale Cargo files. Run `make clean` to remove artifacts older than seven days from this project's Docker target volume. Both commands use `cargo-sweep`.
+
+### Running without Docker
+
+Use Node.js 24 and Rust 1.92 with the WASM target. The `wasm-bindgen` CLI version must match `renderer/Cargo.lock`.
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.100 --locked
+npm ci
+npm run dev
+```
+
+For local build cleanup, install `cargo-sweep` and preview with `cargo sweep --dry-run --time 7 renderer`. Omit `--dry-run` to prune.
+
+## Standalone HTML
+
+After the local setup, run `npm run build` and open `dist/index.html` directly in a browser. The single file includes the WASM, styles and shaders. For static hosting, publish `dist/`. The root `index.html` is Vite's source entry point.
 
 ## What It Does
 
 A traditional Chladni plate uses sand and a single vibrating frequency to reveal **nodal lines**—quiet areas where the plate stands still. This simulator lets you go further by placing **up to 16 independent wave sources** on a 2D plane and watching their waves overlap in real time.
 
+* **3D surface** — Click **3D** in the bottom toolbar to see wave displacement as height. Drag to orbit, scroll to zoom and double-click to reset the camera. Edit sources in the sidebar or toggle back to 2D to drag pins. Share links remember the view and open at the default camera angle.
+
 * **Draggable Focal Points:** Click and drag numbered pins directly on the `(X, Y)` canvas.
 
-* **Double-Click to Add:** Double-click anywhere on the canvas to drop a new wave source.
+* **Double-Click to Add:** Double-click anywhere on the 2D canvas to drop a new wave source.
 
 * **3 Visualization Modes:**
 
@@ -73,6 +60,13 @@ A traditional Chladni plate uses sand and a single vibrating frequency to reveal
   * **Interference Energy:** Displays absolute vibration intensity ($\vert{}Z\vert{}$).
 
 * **8 Color Palettes:** Classic Chladni (Obsidian/Gold), Viridis, Plasma, Inferno, Magma, Electric Cyan, Neon Sunset, and Monochrome.
+
+* **Effects** — Open the **Effects** tab beside **Wave Controls** and click an effect to add it. Stack up to eight effects, including repeats. They run from top to bottom in both views. Use the arrows to reorder, uncheck a stage to bypass it, or adjust **Mix** to blend it with its input. Use **Bypass all** to compare with the original. **Share Pattern** saves the chain and its settings.
+
+  * **Luminance Echo** leaves trails behind bright areas. Set the brightness threshold, decay time and delay between afterimages. Zero delay samples every frame.
+  * **Pixelate** groups pixels into square blocks.
+  * **Color Halftone** draws red, green and blue dot grids with adjustable spacing and angle.
+  * **Kaleidoscope** mirrors a wedge around the center. Adjust the number of segments, rotation and zoom.
 
 * **Quick Presets:** Jump straight into *Dipole*, *Quad Triangle*, *4-Corner Sq*, or *Harmonic Beat*.
 
@@ -93,6 +87,7 @@ A traditional Chladni plate uses sand and a single vibrating frequency to reveal
 1. Under **Local Track**, click **Choose audio** and select a file your browser can play.
 2. Press **Play**. With **Beat sync** checked, the blue light flashes on detected beats and each beat speeds up the waves briefly. The BPM estimate appears after several regular beats.
 3. Use the player to seek, pause or adjust volume. The multiplier changes wave speed without changing playback speed. Uncheck **Beat sync** to use manual tempo or free speed while listening.
+4. In **Nodal Map**, check **Highs control width** under **Sand Line Width** to thicken the lines as the treble shifts higher (3–16 kHz). The slider sets the baseline. Pausing or unchecking restores that width. This works with **Beat sync** on or off.
 
 **Replace** swaps the track. **Remove** clears the saved copy. The browser remembers one track in IndexedDB and restores it paused on reload. If storage is blocked or full, you can still play the file in the current tab. Different site addresses and ports have separate storage.
 
@@ -103,7 +98,7 @@ A traditional Chladni plate uses sand and a single vibrating frequency to reveal
 | Action | How | 
 | ----- | ----- | 
 | Move a wave source | Drag its numbered pin on the canvas | 
-| Add a new source | Double-click the canvas or click **Add Point** | 
+| Add a new source | Double-click the 2D canvas or click **Add Point** |
 | Play / Pause | Press **`Space`** or click the Play/Pause button | 
 | Hide / Show pins | Click **Pins** in the bottom-left bar | 
 | Collapse controls | Click the `»` button at the top-right of the sidebar | 
@@ -138,21 +133,23 @@ In **Nodal Map** mode, sand accumulation is approximated with a Gaussian curve c
 
 ## Technical Overview (For Developers)
 
-* **Single-File Architecture:** Pure HTML/CSS/JS in one file — no backend, bundler, or runtime dependencies (Tailwind utilities are pre-compiled and inlined).
+* **App** — Svelte 5 components share simulation settings in `src/simulation.svelte.js`. Vite bundles the app into one offline HTML file. Audio processing and storage stay in the browser.
 
-* **GPU Rendering:** Uses a custom **WebGL GLSL fragment shader** to evaluate up to 16 wave sources per pixel in parallel at 60 FPS with zero per-frame garbage collection (reusable `Float32Array` uniform buffers).
+* **Renderer** — `renderer/src/lib.rs` owns the animation clock and scene. Svelte sends source data when it changes, plus elapsed simulation time, line width and the view flag per frame. The HTML controls and Web Audio player remain in the browser.
 
-* **Graceful Fallback:** Automatically falls back to an **HTML5 Canvas 2D** pixel buffer if WebGL is unavailable (with a simplified grayscale approximation of the palettes).
+* **WebGL** — Rust owns buffers, uniforms and draw calls in `renderer/src/gl.rs`. The GLSL in `renderer/src/shaders/` ships inside WASM. The 2D fragment shader and 3D vertex shader share the wave equation. `surface.rs` builds the mesh and camera transforms.
+
+* **Canvas fallback** — Without WebGL, Rust renders a lower-resolution 2D pixel buffer using simplified palettes. The 3D toggle requires WebGL.
 
 * **Beat detection** — A Web Audio analyser tracks sudden increases in spectral energy during playback, with extra weight on bass. Recent beat intervals set the wave speed in both renderers. The estimate works best with a steady pulse.
 
 * **State Serialization:** Share links serialize the active configuration to URL-safe Base64 inside the URL hash (`#p=...`).
 
-* **Styling:** Tailwind CSS utility classes, pre-compiled ahead of time and inlined into this single file — no CDN and no web fonts, so it works fully offline (the UI uses `Inter`/`JetBrains Mono` if installed, otherwise system font fallbacks). If you add new utility classes, regenerate that `<style>` block with the Tailwind v3 CLI (`npx tailwindcss@3 -i input.css -o utilities.css --minify`, where `input.css` contains the `@tailwind` directives and the config sets `darkMode: 'class'`, the `surface` palette, and the Inter/JetBrains Mono font stacks) and replace the generated block in `index.html`.
+* **Styling** — Vite compiles Tailwind CSS v3 from the classes in `src/`. Custom styles live in `src/app.css` and the theme is in `vite.config.js`. The UI uses locally installed Inter and JetBrains Mono when available.
 
 ### Browser Compatibility
 
-Works on any modern desktop or mobile browser supporting WebGL (or Canvas 2D fallback):
+The app requires WebAssembly and either WebGL or Canvas 2D. Modern browsers include the following.
 
 * Chrome / Chromium / Brave / Edge
 
